@@ -81,7 +81,8 @@ monthly_profit = 7500
 host = "http://localhost:11434"
 text_model = "qwen2.5:14b"
 vision_model = "qwen2.5vl:latest"
-timeout_s = 180
+timeout_s = 900              # CPU-only on the NAS: a 14B read takes 1.5-3 min, photos longer
+vision_photos = 2           # photos graded per suspected failure (4080: 4 is fine; CPU: keep 1-2)
 
 [sources]
 enabled = ["facebook"]   # KSL blocks automated browsers (PerimeterX); add back later

@@ -13,7 +13,6 @@ from trans_scout.models import Analysis, Listing, Verdict
 log = logging.getLogger(__name__)
 PROMPTS = Path(__file__).parent / "prompts"
 VERSION = "reader_v1+vision_v1"
-MAX_PHOTOS = 4
 
 ChatFn = Callable[..., dict[str, Any]]
 
@@ -69,9 +68,9 @@ def fill(template: str, **values: Any) -> str:
     return template
 
 
-def _fetch_photos(urls: tuple[str, ...]) -> list[bytes]:
+def _fetch_photos(urls: tuple[str, ...], max_photos: int = 4) -> list[bytes]:
     out: list[bytes] = []
-    for url in urls[:MAX_PHOTOS]:
+    for url in urls[:max_photos]:
         try:
             r = httpx.get(url, timeout=20, follow_redirects=True)
             if r.status_code == 200 and r.headers.get("content-type", "").startswith("image/"):
@@ -94,7 +93,7 @@ def analyze(listing: Listing, cfg: Mapping[str, Any], *, chat: ChatFn = chat_jso
     failed = fields["trans_failure"] != Verdict.NO or fields["afm_failure"] != Verdict.NO
 
     if failed and not is_parts and listing.photos:
-        photos = fetch_photos(listing.photos)
+        photos = fetch_photos(listing.photos[:cfg["llm"].get("vision_photos", 4)])
         if photos:
             try:
                 vprompt = fill((PROMPTS / "vision_v1.txt").read_text(), title=listing.title)

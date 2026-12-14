@@ -1,0 +1,10 @@
+[Unit]
+Description=Virtual screen :99 for the bot's browser (headless NAS). View it with: x11vnc -display :99 -localhost
+
+[Service]
+ExecStart=/usr/bin/Xvfb :99 -screen 0 1280x900x24 -nolisten tcp
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target
