@@ -64,6 +64,21 @@ preferred_years = [2007, 2014]
 comp_percentile = 10        # fast_sale = this percentile of private-party running comps
 min_comps = 3
 mileage_band = 25000
+# Researched fast-sale value of a REPAIRED vehicle at typical flip mileage (~180-230k), private party, priced to
+# sell in 1-2 weeks in Utah (Dec 2026): Utah FB private asks (bot data), KBB private-party (2010 Tahoe LT ~$7.4k
+# at typical miles), dealer asks ($9-14k), CarMax high-mile offers ($1.2-2k at 220k), KSL private sample.
+# Blended with live Facebook comps; comps get up to reference_max_comp_weight once there are reference_full_comps.
+reference_max_comp_weight = 0.6
+reference_full_comps = 30
+
+[valuation.reference]       # group = [[from_year, to_year, value], ...]
+"tahoe/yukon" = [[1999, 2006, 3000], [2007, 2009, 5000], [2010, 2012, 6500], [2013, 2014, 9000], [2015, 2020, 18000]]
+"suburban/yukon xl" = [[1999, 2006, 3000], [2007, 2009, 5000], [2010, 2012, 6500], [2013, 2014, 9000], [2015, 2020, 18000]]
+"yukon denali" = [[2001, 2006, 3500], [2007, 2009, 6000], [2010, 2012, 8000], [2013, 2014, 11000], [2015, 2020, 22000]]
+"escalade" = [[2002, 2006, 3500], [2007, 2009, 6000], [2010, 2012, 8500], [2013, 2014, 12000]]
+"half-ton truck" = [[1999, 2006, 3000], [2007, 2010, 6000], [2011, 2013, 7500], [2014, 2016, 12000], [2017, 2021, 15000]]
+"avalanche" = [[2002, 2006, 3000], [2007, 2013, 7000]]
+
 [valuation.trim]            # comps are a typical mid-trim crew/extended 4x4; adjust for what this one is
 top = 1.08                  # LTZ, SLT, Denali, High Country, Platinum, Premier, AT4, SS
 base = 0.90                 # WT, work truck, LS, SL, base, fleet, police

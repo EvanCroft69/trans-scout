@@ -27,7 +27,7 @@ def test_plan_reads_picks_cheapest_real_deals(tmp_path, monkeypatch):
     picked, stats = collect.plan_reads("facebook", run_id, market + deals, CFG)
     assert [c.source_id for c in picked] == ["cheaper", "cheap"]
     assert stats["worth_opening"] == 2 and stats["opened"] == 2
-    assert stats["decisions"]["priced like a runner"] == 5
+    assert not any(c.source_id.startswith("m") for c in picked)      # running trucks at market price stay closed
     with db.session() as conn:
         rows = conn.execute("SELECT decision, picked, pick_rank FROM card_log WHERE run_id=?", (run_id,)).fetchall()
         assert len(rows) == len(market + deals)

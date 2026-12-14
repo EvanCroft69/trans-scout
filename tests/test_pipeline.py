@@ -71,7 +71,10 @@ def test_comps_drive_fast_sale(conn):
     v = json.loads(db.get_listing(conn, row["id"])["valuation"])
     # Market rows include the $2,500 truck itself; it is dropped as a broken outlier. p25 of 9000..11000
     # x 0.90 asking-to-sale.
-    assert v["comps_used"] == 4 and v["fast_sale"] == round(9375 * 0.90)
+    from trans_scout.pricing.market_value import reference_value
+    ref = reference_value("half-ton truck", 2012, CFG)
+    w = min(CFG["valuation"]["reference_max_comp_weight"], 4 / CFG["valuation"]["reference_full_comps"])
+    assert v["comps_used"] == 4 and v["fast_sale"] == round(w * round(9375 * 0.90) + (1 - w) * ref)
 
 
 def test_fast_sale_grade_relative_to_b():
@@ -106,3 +109,12 @@ def test_only_fully_covered_listings_count_as_sold():
     assert pipeline.covered(2010, 5500) and pipeline.covered(2003, 3000)
     assert not pipeline.covered(2010, 9000)          # above the 2007-2014 deal band: may just be out of view
     assert not pipeline.covered(None, 3000)
+
+
+def test_reference_blend_limits_thin_or_polluted_comps():
+    from trans_scout.pricing.market_value import blend_with_reference
+    assert blend_with_reference(None, 0, 5000, CFG) == 5000                  # no comps: the researched value
+    assert blend_with_reference(13000, 4, 8000, CFG) < 9000                  # 4 comps barely move it
+    many = blend_with_reference(3500, 60, 5000, CFG)
+    assert many == round(0.6 * 3500 + 0.4 * 5000)                            # comps capped at 60% weight
+    assert blend_with_reference(7000, 10, None, CFG) == 7000                  # no reference: comps alone

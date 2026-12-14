@@ -41,6 +41,27 @@ TWO_WD = re.compile(r"\b(2wd|2 wd|rwd|2x4|4x2|two wheel)\b", re.I)
 TRUCKS = ("half-ton truck", "hd truck")
 
 
+def reference_value(group: str | None, year: int | None, cfg: Mapping[str, Any]) -> int | None:
+    """Researched fast-sale value of a repaired, typical-mileage (~200k) vehicle in this group and year."""
+    for lo, hi, value in cfg["valuation"]["reference"].get(group or "", []):
+        if year and lo <= year <= hi:
+            return value
+    return None
+
+
+def blend_with_reference(value: int | None, comps: int, reference: int | None,
+                         cfg: Mapping[str, Any]) -> int | None:
+    """Facebook comps are local and live but thin and mixed with unread broken vehicles; the reference is steady.
+    Comps get more weight the more of them there are, capped so a polluted sample can't swing the value far."""
+    if reference is None:
+        return value
+    if value is None:
+        return reference
+    v = cfg["valuation"]
+    w = min(v["reference_max_comp_weight"], comps / v["reference_full_comps"])
+    return round(w * value + (1 - w) * reference)
+
+
 def trim_factor(title: str, model: str | None, cab: str | None, drive: str | None,
                 cfg: Mapping[str, Any]) -> tuple[float, list[str]]:
     """Comps mix every trim, cab and drive, so the comp value is a typical (mid-trim, crew/extended, 4x4)
