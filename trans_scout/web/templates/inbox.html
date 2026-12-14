@@ -32,6 +32,7 @@
   <textarea name="text" rows="2" maxlength="600">{{ m.text }}</textarea>
   <div class="btns"><button class="btn primary">Send offer</button>
   <button class="btn ghost" formaction="/msg/{{ m.id }}/skip">Skip</button></div>
+  <a class="small fb" href="{{ m.url }}" target="_blank" rel="noopener">View on Facebook ↗</a>
 </form>{% endfor %}
 </section>{% endif %}
 

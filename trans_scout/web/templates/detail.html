@@ -6,8 +6,8 @@
 <p class="meta">{{ c.location or '' }}{% if c.miles is not none %} · {{ c.miles }} road mi{% endif %}{% if c.mileage %} · {{ "{:,}".format(c.mileage) }} mi{% endif %}
   · first seen {{ c.first_seen|when }}</p>
 
-{% if c.convo_id %}<a class="btn primary" href="/convo/{{ c.convo_id }}">{{ c.convo_label }} · open chat</a>
-{% else %}<a class="btn primary" href="{{ c.url }}" target="_blank" rel="noopener">Open on Facebook</a>{% endif %}
+<a class="btn primary" href="{{ c.url }}" target="_blank" rel="noopener">View on Facebook ↗</a>
+{% if c.convo_id %}<a class="btn" href="/convo/{{ c.convo_id }}">{{ c.convo_label }} · open chat</a>{% endif %}
 
 <section class="box">
   <h2>What the AI found</h2>
