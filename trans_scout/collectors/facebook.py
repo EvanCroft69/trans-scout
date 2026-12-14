@@ -122,14 +122,33 @@ def pick_for_detail(cards: list[Listing], known: Callable[[str], int | None],
     return picked, rest + [c for _, c in scored[budget:]]
 
 
-def parse_detail(text: str, card: Listing, photos: tuple[str, ...]) -> Listing:
-    lines = [l.strip() for l in text.split("\n") if l.strip()]
-    description = ""
+_END_MARKERS = ("See more", "See less", "Seller information", "Seller details")
+
+
+def _description(lines: list[str]) -> str:
+    """Vehicle listings: 'Seller's description'. General listings: 'Details' > 'Condition' > value > text."""
     if "Seller's description" in lines:
         start = lines.index("Seller's description") + 1
-        end = next((i for i in range(start, len(lines)) if lines[i] in ("See more", "Seller information")
-                    or lines[i].endswith("Location is approximate")), len(lines))
-        description = "\n".join(lines[start:end])
+    elif "Details" in lines:
+        start = lines.index("Details") + 1
+        if start < len(lines) and lines[start] == "Condition":
+            start += 2
+    else:
+        return ""
+    out = []
+    for line in lines[start:]:
+        if line in _END_MARKERS or line.endswith("Location is approximate"):
+            break
+        out.append(line.removesuffix(" See less").removesuffix(" See more"))
+    return "\n".join(out)
+
+
+def parse_detail(text: str, card: Listing, photos: tuple[str, ...]) -> Listing:
+    lines = [l.strip() for l in text.split("\n") if l.strip()]
+    description = _description(lines)
+    if "About this vehicle" not in lines:
+        # Posted outside the Vehicles category: usually parts. Tell the AI.
+        description = "[Posted as a general item, not as a vehicle]\n" + description
     driven = next((l for l in lines if l.startswith("Driven ")), None)
     title_line = next((l.lower() for l in lines if l.lower().endswith("title") and len(l) < 30), "")
     title_status = next((t for t in ("salvage", "rebuilt", "clean") if t in title_line), None)
@@ -137,7 +156,7 @@ def parse_detail(text: str, card: Listing, photos: tuple[str, ...]) -> Listing:
     location = listed.split(" in ", 1)[1] if listed else card.location
     dealer = bool(re.search(r"\bdealer\b|dealership|auto sales", description, re.I))
     return Listing(
-        source=card.source, source_id=card.source_id, url=card.url, title=lines[0] if lines else card.title,
+        source=card.source, source_id=card.source_id, url=card.url, title=card.title,  # page's first line is FB chrome
         price=card.price, year=card.year, mileage=_int(driven) if driven else card.mileage,
         location=location, description=description[:6000], photos=photos[:8] or card.photos,
         seller_type="dealer" if dealer else "private", title_status=title_status,

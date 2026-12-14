@@ -88,3 +88,21 @@ def test_unchanged_known_cards_not_reopened():
 def test_parts_titles_filtered(title, ok):
     from trans_scout.models import Listing, Source
     assert is_candidate(Listing(Source.FACEBOOK, "1", "u", title, 500, year=int(title[:4]))) is ok
+
+
+def test_detail_general_item_layout_and_title_kept():
+    from trans_scout.models import Listing, Source
+    card = Listing(Source.FACEBOOK, "21", "u", "2004 GMC Sierra 1500 4x4", 500, year=2004)
+    full = parse_detail((FIX / "detail_nodesc.txt").read_text(), card, ())
+    assert full.title == "2004 GMC Sierra 1500 4x4"
+    assert full.description.startswith("[Posted as a general item, not as a vehicle]")
+    assert "front fender" in full.description
+    assert "Seller information" not in full.description
+
+
+def test_detail_vehicle_keeps_card_title_and_strips_see_less():
+    card = cards()[2]
+    text = (FIX / "detail_sierra.txt").read_text().replace("2014 GMC sierra 1500 slt\n", "3 Unread Chats\n", 1)
+    full = parse_detail(text, card, ())
+    assert full.title == card.title
+    assert not full.description.startswith("[Posted")
