@@ -1,7 +1,9 @@
 """Facebook Marketplace collector. Slow on purpose: FB throttled after ~10 quick page views.
 
-Each run does a few rotating keyword searches (newest first, 400 mi) and opens only a handful of
-new listings with long, random gaps. Parsing works on page text, which is far more stable than FB's DOM.
+Each run searches a few in-scope MODELS (newest first, 400 mi, under a price cap). Every card is
+checked against the fitment table, then the cheapest listings relative to their platform's typical
+value are opened first: a truck priced far under market is the one most likely to have a problem.
+The local AI then reads each opened listing. Parsing works on page text, not FB's DOM.
 """
 from __future__ import annotations
 
@@ -13,7 +15,7 @@ from urllib.parse import quote
 
 from playwright.async_api import Page
 
-from trans_scout.analysis.fitment import normalize_model
+from trans_scout.analysis.fitment import normalize_model, table
 from trans_scout.collectors.base import BotCheck, pause
 from trans_scout.models import Listing, Source
 
@@ -22,20 +24,22 @@ BASE = "https://www.facebook.com"
 CITY = "saltlakecity"          # FB's area slug nearest Eagle Mountain
 RADIUS_KM = 644                # 400 mi
 
+# (query, max price). In-scope models only; the price cap keeps it to vehicles priced like they have a problem.
 QUERIES = (
-    "needs transmission", "bad transmission", "transmission slipping", "mechanic special truck",
-    "lifter tick", "bad lifter", "won't shift", "limp mode truck", "transmission went out",
-    "needs lifters", "misfire tahoe", "misfire silverado", "transmision mala",
+    ("silverado", 10000), ("tahoe", 10000), ("sierra", 10000), ("suburban", 10000), ("yukon", 10000),
+    ("silverado", 6000), ("avalanche", 8000), ("escalade", 10000), ("tahoe", 6000), ("silverado 2500", 12000),
+    ("express van", 8000), ("camaro ss", 12000), ("corvette", 15000), ("g8", 10000), ("sierra", 6000),
 )
 QUERIES_PER_RUN = 3
-MAX_DETAIL_PER_RUN = 6
+MAX_DETAIL_PER_RUN = 8
+MAX_PRICE_RATIO = 0.9        # skip cards priced at/above ~90% of a typical fixed value: likely running fine
 _rotation = itertools.cycle(QUERIES)
 
 CARD_JS = """() => [...new Set([...document.querySelectorAll('a[href*="/marketplace/item/"]')])]
   .map(a => [a.getAttribute('href').split('?')[0], a.innerText])"""
 
 
-def search_url(query: str, max_price: int = 15000) -> str:
+def search_url(query: str, max_price: int = 10000) -> str:
     return (f"{BASE}/marketplace/{CITY}/search?query={quote(query)}&maxPrice={max_price}"
             f"&radius={RADIUS_KM}&sortBy=creation_time_descend&exact=false")
 
@@ -81,6 +85,34 @@ def is_candidate(card: Listing) -> bool:
     return card.year is not None and normalize_model(card.title) is not None
 
 
+def price_ratio(card: Listing, baselines: dict[str, int]) -> float | None:
+    """Asking price / typical fixed value for the card's platform. Low = likely a problem vehicle.
+    None when the vehicle is out of scope (no fitment, or a transmission we don't do and no AFM)."""
+    model = normalize_model(card.title)
+    f = table().lookup(model, card.year, None)
+    if f is None or (f.trans == "none" and f.afm == "false") or card.price is None:
+        return None
+    return card.price / baselines.get(f.platform, 6000)
+
+
+def pick_for_detail(cards: list[Listing], known: Callable[[str], int | None],
+                    baselines: dict[str, int], budget: int) -> tuple[list[Listing], list[Listing]]:
+    """Split cards into (open now, store card only). New or re-priced in-scope cards, cheapest-for-model first."""
+    scored = []
+    rest = []
+    for c in cards:
+        ratio = price_ratio(c, baselines)
+        old = known(c.source_id)
+        unchanged = old is not None and old == c.price
+        if ratio is None or ratio > MAX_PRICE_RATIO or unchanged:
+            rest.append(c)
+        else:
+            scored.append((ratio, c))
+    scored.sort(key=lambda rc: rc[0])
+    picked = [c for _, c in scored[:budget]]
+    return picked, rest + [c for _, c in scored[budget:]]
+
+
 def parse_detail(text: str, card: Listing, photos: tuple[str, ...]) -> Listing:
     lines = [l.strip() for l in text.split("\n") if l.strip()]
     description = ""
@@ -111,8 +143,8 @@ class FacebookCollector:
         check_blocked(text, page.url)
         return text
 
-    async def _search(self, page: Page, query: str) -> list[Listing]:
-        await page.goto(search_url(query), wait_until="domcontentloaded", timeout=45000)
+    async def _search(self, page: Page, query: str, max_price: int) -> list[Listing]:
+        await page.goto(search_url(query, max_price), wait_until="domcontentloaded", timeout=45000)
         await pause(5, 9)
         await self._text(page)
         for _ in range(2):
@@ -137,26 +169,30 @@ class FacebookCollector:
                  .filter(i => i.naturalWidth >= 400).map(i => i.src))]"""))
         return parse_detail(text, card, photos)
 
+    def __init__(self, baselines: dict[str, int] | None = None):
+        if baselines is None:
+            from trans_scout.config import settings
+            baselines = dict(settings()["valuation"]["baseline_fast_sale"])
+        self.baselines = baselines
+
     async def collect(self, page: Page, known: Callable[[str], int | None]) -> list[Listing]:
-        results: list[Listing] = []
-        details_left = MAX_DETAIL_PER_RUN
+        cards: dict[str, Listing] = {}
         for _ in range(QUERIES_PER_RUN):
-            query = next(_rotation)
-            for card in await self._search(page, query):
-                if not is_candidate(card):
-                    continue
-                old = known(card.source_id)
-                if (old is not None and old == card.price) or details_left <= 0:
-                    results.append(card)
-                    continue
-                details_left -= 1
-                await pause(20, 60)       # long, random gaps between listing views
-                try:
-                    results.append(await self._detail(page, card))
-                except BotCheck:
-                    raise
-                except Exception as exc:
-                    log.warning("facebook detail failed %s: %s", card.url, exc)
-                    results.append(card)
-            await pause(30, 90)
+            query, max_price = next(_rotation)
+            for card in await self._search(page, query, max_price):
+                if is_candidate(card):
+                    cards.setdefault(card.source_id, card)
+            await pause(20, 45)
+        picked, rest = pick_for_detail(list(cards.values()), known, self.baselines, MAX_DETAIL_PER_RUN)
+        log.info("facebook: %d in-scope cards, opening %d", len(cards), len(picked))
+        results = list(rest)
+        for card in picked:
+            await pause(20, 60)       # long, random gaps between listing views
+            try:
+                results.append(await self._detail(page, card))
+            except BotCheck:
+                raise
+            except Exception as exc:
+                log.warning("facebook detail failed %s: %s", card.url, exc)
+                results.append(card)
         return results

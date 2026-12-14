@@ -195,7 +195,7 @@ Every vehicle moves through stages: **lead -> offered -> negotiating -> bought -
 cash tied up, average days from purchase to sale, and the pace needed to hit the goal
 ("need 2 more sales by the 31st"). Funnel stats: listings found -> offers -> replies -> bought.
 
-## More sources (later collectors, each = one file in collectors/)
+## More sources (later collectors, each = one file in collectors/; not now: Facebook only, per user 2026-12-13)
 | Source | Why | Access |
 |---|---|---|
 | Craigslist (SLC, Provo, Ogden, Logan, Boise, Twin Falls, Las Vegas, St George, Grand Junction) | Lots of "mechanic special" trucks; simple pages | public |
