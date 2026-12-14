@@ -1,20 +1,12 @@
 {% extends "base.html" %}{% block body %}
-<form class="filters" method="get">
-  <select name="source" onchange="this.form.submit()">
-    <option value="">All sites</option>
-    {% for s in ['ksl','facebook','copart'] %}<option value="{{ s }}" {{ 'selected' if source==s }}>{{ s|capitalize }}</option>{% endfor %}
-  </select>
-  <select name="failure" onchange="this.form.submit()">
-    <option value="">Trans + AFM</option>
-    <option value="Trans" {{ 'selected' if failure=='Trans' }}>Trans</option>
-    <option value="AFM" {{ 'selected' if failure=='AFM' }}>AFM</option>
-  </select>
-  <select name="show" onchange="this.form.submit()">
-    <option value="active" {{ 'selected' if show=='active' }}>Active</option>
-    <option value="passed" {{ 'selected' if show=='passed' }}>Passed / lost</option>
-  </select>
-</form>
-<p class="count">{{ cards|length }} lead{{ '' if cards|length == 1 else 's' }} · best profit first</p>
+<div class="chips">
+  {% set q = '&show=' ~ show if show != 'active' else '' %}
+  <a class="chip {{ 'on' if not failure }}" href="/?{{ q }}">All</a>
+  <a class="chip {{ 'on' if failure=='Transmission' }}" href="/?failure=Transmission{{ q }}">Transmission</a>
+  <a class="chip {{ 'on' if failure=='AFM' }}" href="/?failure=AFM{{ q }}">AFM</a>
+  <a class="chip {{ 'on' if show=='passed' }}" href="/?show={{ 'active' if show=='passed' else 'passed' }}">{{ 'Back to active' if show=='passed' else 'Passed / lost' }}</a>
+</div>
+<p class="count">{{ cards|length }} {{ 'lead' if cards|length == 1 else 'leads' }} · needs-you first, then best profit</p>
 {% for c in cards %}{% include "_card.html" %}{% else %}
-<p class="empty">No leads yet. The bot adds them as it finds failed vehicles.</p>{% endfor %}
+<p class="empty">No leads yet. The bot adds them here as it finds failed vehicles, and pings your phone.</p>{% endfor %}
 {% endblock %}

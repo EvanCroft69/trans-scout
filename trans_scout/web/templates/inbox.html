@@ -1,33 +1,49 @@
 {% extends "base.html" %}
 {% block body %}
 <h1>Offers</h1>
-{% if approve_mode %}<p class="muted small">Approve mode: nothing goes to a seller until you tap Send.</p>{% endif %}
 
-{% if g.decide %}<section class="box"><h2>Needs you</h2>
-{% for c in g.decide %}<a class="row" href="/convo/{{ c.id }}"><b>{{ c.title }}</b><br>
-  {% if c.status == 'needs_user' %}Seller wants {{ c.seller_price|money }} · profit ≈ {{ c.profit_seller|money }}{% else %}{{ c.note or 'Seller needs a human reply' }}{% endif %}</a>{% endfor %}
+{% if g.agreed %}<section class="box win"><h2>Price agreed: set up pickup</h2>
+{% for c in g.agreed %}<a class="row" href="/convo/{{ c.id }}"><img src="{{ c.photo }}" alt="">
+  <div class="grow"><div class="t">{{ c.title }}</div>
+  <div class="s"><b class="pos">{{ c.agreed|money }}</b> · profit ≈ {{ c.profit_agreed|money }}</div></div><span class="chev">›</span></a>{% endfor %}
 </section>{% endif %}
 
-{% if g.agreed %}<section class="box"><h2>Price agreed: set up pickup</h2>
-{% for c in g.agreed %}<a class="row" href="/convo/{{ c.id }}"><b>{{ c.title }}</b><br>{{ c.agreed|money }} · profit ≈ {{ c.profit_agreed|money }}</a>{% endfor %}
+{% if g.decide %}<section class="box alert"><h2>Needs you</h2>
+{% for c in g.decide %}<a class="row" href="/convo/{{ c.id }}"><img src="{{ c.photo }}" alt="">
+  <div class="grow"><div class="t">{{ c.title }}</div>
+  <div class="s">{% if c.status == 'needs_user' %}Seller wants <b>{{ c.seller_price|money }}</b> · profit ≈ {{ c.profit_seller|money }}{% else %}{{ c.note or 'Seller needs a human reply' }}{% endif %}</div></div>
+  <span class="chev">›</span></a>{% endfor %}
 </section>{% endif %}
 
-{% if drafts %}<section class="box"><h2>To approve ({{ drafts|length }})</h2>
+{% if drafts %}<section class="box"><h2>First offers to approve ({{ drafts|length }})</h2>
+<p class="muted small" style="margin-top:-4px">You approve each first offer. After that the bot negotiates on its own, up to your target, and asks you above it.</p>
 {% for m in drafts %}<form method="post" action="/msg/{{ m.id }}/approve" class="draft">
-  <p><a href="/convo/{{ m.conversation_id }}"><b>{{ m.title }}</b></a> · {{ m.kind }}{% if m.price %} · {{ m.price|money }}{% endif %}</p>
-  <textarea name="text" rows="3" maxlength="600">{{ m.text }}</textarea>
-  <div class="btns"><button class="btn primary">Send</button>
-  <button class="btn" formaction="/msg/{{ m.id }}/skip">Skip</button></div>
+  <a class="head" href="/listing/{{ m.listing_id }}">
+    {% if m.photo %}<img src="{{ m.photo }}" alt="">{% endif %}
+    <div><div class="t">{{ m.title }}</div>
+      <div class="small muted">Asking {{ m.asking|money }}{% if m.miles is not none %} · {{ m.miles }} mi{% endif %}</div>
+      <div class="badges">{% for f in m.failures %}<span class="b fail">{{ f }}{% if m.maybe %}?{% endif %}</span>{% endfor %}</div></div>
+  </a>
+  <div class="money">
+    <div><b>{{ m.price|money }}</b><span>this offer</span></div>
+    <div><b>{{ m.v.target|money }}</b><span>bot goes up to</span></div>
+    <div><b class="pos">{{ m.profit|money }}</b><span>profit if taken</span></div>
+  </div>
+  <textarea name="text" rows="2" maxlength="600">{{ m.text }}</textarea>
+  <div class="btns"><button class="btn primary">Send offer</button>
+  <button class="btn ghost" formaction="/msg/{{ m.id }}/skip">Skip</button></div>
 </form>{% endfor %}
 </section>{% endif %}
 
 {% if queued %}<section class="box"><h2>Sending soon ({{ queued|length }})</h2>
-{% for m in queued %}<p class="small"><b>{{ m.title }}</b>: {{ m.text }}</p>{% endfor %}
-<p class="muted small">Sent on the next messaging pass (8am–9pm, spaced out).</p></section>{% endif %}
+{% for m in queued %}<div class="row"><div class="grow"><div class="t">{{ m.title|nice }}</div><div class="s">“{{ m.text }}”</div></div></div>{% endfor %}
+<p class="muted small">Goes out on the next messaging pass, 8am–9pm, spaced a minute or two apart.</p></section>{% endif %}
 
-<section class="box"><h2>Talking to ({{ g.live|length }})</h2>
-{% for c in g.live %}<a class="row" href="/convo/{{ c.id }}"><b>{{ c.title }}</b><br>
-  {{ c.status }} · our offer {{ c.last_offer|money }} · asking {{ c.asking|money }}</a>
-{% else %}<p class="muted">No conversations yet.</p>{% endfor %}
+<section class="box"><h2>Conversations ({{ g.live|length }})</h2>
+{% for c in g.live %}<a class="row" href="/convo/{{ c.id }}"><img src="{{ c.photo }}" alt="">
+  <div class="grow"><div class="t">{{ c.title }}</div>
+  <div class="s"><span class="b {{ c.tone }}">{{ c.label }}</span> our {{ c.last_offer|money }} · asking {{ c.asking|money }}{% if c.last_in %} · replied {{ c.last_in|when }}{% endif %}</div></div>
+  <span class="chev">›</span></a>
+{% else %}<p class="muted">No conversations yet. Approve a first offer above to start one.</p>{% endfor %}
 </section>
 {% endblock %}

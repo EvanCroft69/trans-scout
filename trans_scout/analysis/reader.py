@@ -1,6 +1,8 @@
 """Turns a listing (text + photos) into an Analysis using the local models."""
 from __future__ import annotations
 
+from trans_scout.photos import real as real_photos
+
 import logging
 from pathlib import Path
 from typing import Any, Callable, Mapping
@@ -68,7 +70,8 @@ def grade_photos(listing: Listing, fields: dict[str, Any], cfg: Mapping[str, Any
                  fetch_photos: Callable[[tuple[str, ...]], list[bytes]] | None = None) -> dict[str, Any]:
     """Grade the listing photos (condition after repair). Returns updated Analysis fields; photos_graded stays 0
     if no photo could be fetched or the model failed."""
-    photos = (fetch_photos or _fetch_photos)(listing.photos[:max(1, cfg["llm"].get("vision_photos", 4))])
+    urls = tuple(real_photos(listing.photos))
+    photos = (fetch_photos or _fetch_photos)(urls[:max(1, cfg["llm"].get("vision_photos", 4))])
     if not photos:
         return fields
     try:
@@ -113,7 +116,7 @@ def analyze(listing: Listing, cfg: Mapping[str, Any], *, chat: ChatFn = chat_jso
     is_parts = fields.pop("is_parts")
     failed = fields["trans_failure"] != Verdict.NO or fields["afm_failure"] != Verdict.NO
 
-    if failed and not is_parts and listing.photos:
+    if failed and not is_parts and real_photos(listing.photos):
         fields = grade_photos(listing, fields, cfg, chat=chat, fetch_photos=fetch_photos)
     if listing.title_status and fields["title_status"] == "unknown":
         fields["title_status"] = listing.title_status

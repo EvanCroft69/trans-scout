@@ -1,6 +1,6 @@
 {% extends "base.html" %}{% block body %}
 {% if not m %}<p class="empty">No scans yet. The first one shows up here when it finishes.</p>{% else %}
-<p class="count">Last scan {{ m.at[:16].replace('T', ' ') }} UTC · {{ m.source|capitalize }} · 400 mi</p>
+<p class="count">Last scan {{ m.at|when }} · {{ m.source|capitalize }} · 400 mi</p>
 <section class="box stats">
   <div><b>{{ m.totals.active }}</b><span>for sale</span></div>
   <div><b>{{ m.totals.new_24h }}</b><span>new 24h</span></div>
@@ -23,8 +23,8 @@
 <section class="box">
   <h2>Every scan</h2>
   <table class="nums">
-    <tr><th>When (UTC)</th><th>For sale</th><th>New 24h</th><th>Read</th><th>Leads</th></tr>
-    {% for h in history %}<tr><td>{{ h.at[5:16].replace('T', ' ') }}</td><td>{{ h.active }}</td><td>{{ h.new_24h }}</td>
+    <tr><th>When</th><th>For sale</th><th>New 24h</th><th>Read</th><th>Leads</th></tr>
+    {% for h in history %}<tr><td>{{ h.at|when }}</td><td>{{ h.active }}</td><td>{{ h.new_24h }}</td>
       <td>{{ h.opened }}</td><td>{{ h.leads }}</td></tr>{% endfor %}
   </table>
 </section>

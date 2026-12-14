@@ -7,6 +7,8 @@ The local AI then reads each opened listing. Parsing works on page text, not FB'
 """
 from __future__ import annotations
 
+from trans_scout.photos import real as real_photos
+
 import time
 from dataclasses import dataclass
 from typing import Callable
@@ -183,7 +185,7 @@ def parse_detail(text: str, card: Listing, photos: tuple[str, ...]) -> Listing:
     return Listing(
         source=card.source, source_id=card.source_id, url=card.url, title=card.title,  # page's first line is FB chrome
         price=card.price, year=card.year, mileage=_int(driven) if driven else card.mileage,
-        location=location, description=description[:6000], photos=photos[:8] or card.photos,
+        location=location, description=description[:6000], photos=tuple(real_photos(photos)[:8]) or card.photos,
         seller_type="dealer" if dealer else "private", title_status=title_status,
     )
 

@@ -1,44 +1,53 @@
 {% extends "base.html" %}{% block body %}
-<div class="gallery">{% for p in c.photos[:8] %}<img src="{{ p }}" loading="lazy" alt="">{% endfor %}</div>
+{% if c.photos %}<div class="gallery">{% for p in c.photos %}<img src="{{ p }}" loading="lazy" alt="">{% endfor %}</div>{% endif %}
 <h1>{{ c.title }}</h1>
 <p class="price big">{{ c.price|money }}
-  {% if c.price_history|length > 1 %}<span class="muted">was {{ c.price_history[0][1]|money }}</span>{% endif %}</p>
-<p class="meta">{{ c.location or '' }}{% if c.miles is not none %} · {{ c.miles }} road mi{% endif %}
-  {% if c.mileage %} · {{ "{:,}".format(c.mileage) }} mi{% endif %} · {{ c.seller_type or 'seller ?' }} · {{ c.source|upper }}</p>
-<a class="btn primary" href="{{ c.url }}" target="_blank" rel="noopener">Open listing / message seller</a>
+  {% if c.price_history|length > 1 %}<span class="muted small">was {{ c.price_history[0][1]|money }}</span>{% endif %}</p>
+<p class="meta">{{ c.location or '' }}{% if c.miles is not none %} · {{ c.miles }} road mi{% endif %}{% if c.mileage %} · {{ "{:,}".format(c.mileage) }} mi{% endif %}
+  · first seen {{ c.first_seen|when }}</p>
+
+{% if c.convo_id %}<a class="btn primary" href="/convo/{{ c.convo_id }}">{{ c.convo_label }} · open chat</a>
+{% else %}<a class="btn primary" href="{{ c.url }}" target="_blank" rel="noopener">Open on Facebook</a>{% endif %}
 
 <section class="box">
-  <h2>AI read</h2>
-  <p>{{ c.summary }}</p>
+  <h2>What the AI found</h2>
   <div class="badges">
-    {% for f in c.failures %}<span class="b fail">{{ f }}{% if c.maybe %}?{% endif %}</span>{% endfor %}
-    {% if c.trans %}<span class="b">{{ c.trans }}{% if c.verify %} (verify){% endif %}</span>{% endif %}
-    <span class="b">Grade {{ c.grade or '?' }}</span><span class="b">{{ c.title_status or 'title ?' }} title</span>
-    {% if c.confidence is not none %}<span class="b muted">{{ (c.confidence*100)|round|int }}% sure</span>{% endif %}
+    {% for f in c.failures %}<span class="b fail">{{ f }}{% if c.maybe %} (maybe){% endif %}</span>{% endfor %}
+    {% if c.trans %}<span class="b">{{ c.trans }}{% if c.verify %} · confirm{% endif %}</span>{% endif %}
+    <span class="b info">Condition {{ c.grade or '?' }}</span><span class="b info">{{ (c.title_status or 'unknown')|capitalize }} title</span>
+    {% if c.confidence is not none %}<span class="b info">{{ (c.confidence*100)|round|int }}% sure</span>{% endif %}
   </div>
+  <p>{{ c.summary }}</p>
   {% if c.symptoms %}<ul class="sym">{% for s in c.symptoms %}<li>{{ s }}</li>{% endfor %}</ul>{% endif %}
+  {% if c.visible_damage %}<p class="small muted">In the photos: {{ c.visible_damage|join(', ') }}</p>{% endif %}
+  <p class="small muted">{{ c.photos_graded }} photo{{ '' if c.photos_graded == 1 else 's' }} graded for condition.</p>
 </section>
 
 {% if c.v %}<section class="box">
   <h2>Offer plan</h2>
+  {% if c.viable %}
+  <div class="money" style="border:0;margin:0;padding:0 0 10px">
+    <div><b>{{ c.v.opening|money }}</b><span>first offer</span></div>
+    <div><b>{{ c.v.target|money }}</b><span>target</span></div>
+    <div><b>{{ c.v.walk_away|money }}</b><span>walk away</span></div>
+  </div>
+  {% else %}<p class="note">Not worth buying: the numbers below can't clear your minimum profit at any price.</p>{% endif %}
   <table class="nums">
-    <tr><td>Opening offer</td><td><b>{{ c.v.opening|money }}</b></td></tr>
-    <tr><td>Target</td><td><b>{{ c.v.target|money }}</b></td></tr>
-    <tr><td>Walk-away</td><td>{{ c.v.walk_away|money }}</td></tr>
     <tr class="sep"><td>Fixed, fast-sale value</td><td>{{ c.v.fast_sale|money }}</td></tr>
     <tr><td>Repair</td><td>−{{ c.v.repair|money }}</td></tr>
     <tr><td>Fuel round trip</td><td>−{{ c.v.transport|money }}</td></tr>
     <tr><td>Selling</td><td>−{{ c.v.selling|money }}</td></tr>
-    <tr><td>Min profit</td><td>{{ c.v.min_profit|money }}</td></tr>
-    {% if c.profit_at_ask is not none %}<tr class="sep"><td>Profit at asking price</td>
-      <td class="{{ 'pos' if c.profit_at_ask > 0 else 'neg' }}"><b>{{ c.profit_at_ask|money }}</b></td></tr>{% endif %}
+    <tr><td>Your minimum profit</td><td>{{ c.v.min_profit|money }}</td></tr>
+    {% if c.profit_at_ask is not none %}<tr class="sep"><td>Profit if you paid asking</td>
+      <td class="{{ 'pos' if c.profit_at_ask >= (c.min_profit or 0) else 'neg' }}"><b>{{ c.profit_at_ask|money }}</b></td></tr>{% endif %}
   </table>
-  <p class="muted small">Based on {{ c.v.comps_used }} local comps{% for n in c.v.notes %} · {{ n }}{% endfor %}</p>
+  <p class="muted small">From {{ c.v.comps_used }} similar local listings{% for n in c.v.notes %} · {{ n }}{% endfor %}</p>
 </section>{% endif %}
 
-<section class="box">
-  <h2>Track</h2>
-  <form method="post" action="/listing/{{ c.id }}/stage" class="track">
+<details class="box"><summary>Seller's description</summary><p class="desc">{{ c.description }}</p></details>
+
+<details class="box"{{ ' open' if c.stage not in (None, 'lead', 'offered', 'negotiating') }}><summary>Track this vehicle ({{ c.stage or 'lead' }})</summary>
+  <form method="post" action="/listing/{{ c.id }}/stage" class="track" style="margin-top:10px">
     <label>Stage <select name="stage">{% for s in stages %}<option {{ 'selected' if s==c.stage }}>{{ s }}</option>{% endfor %}</select></label>
     <label>Bought for <input name="buy_price" inputmode="numeric" value="{{ deal.buy_price or '' }}"></label>
     <label>Repair cost <input name="repair_actual" inputmode="numeric" value="{{ deal.repair_actual or '' }}"></label>
@@ -48,8 +57,6 @@
     <label>Notes <textarea name="notes" rows="3">{{ c.notes or '' }}</textarea></label>
     <button class="btn primary">Save</button>
   </form>
-  {% if history %}<p class="muted small">{% for s, t in history %}{{ s }} {{ t[:10] }}{% if not loop.last %} → {% endif %}{% endfor %}</p>{% endif %}
-</section>
-
-<details class="box"><summary>Full description</summary><p class="desc">{{ c.description }}</p></details>
+  {% if history %}<p class="muted small">{% for s, t in history %}{{ s }} {{ t|when }}{% if not loop.last %} → {% endif %}{% endfor %}</p>{% endif %}
+</details>
 {% endblock %}

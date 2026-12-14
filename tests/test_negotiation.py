@@ -258,8 +258,7 @@ def test_full_negotiation_to_price_agreed(conn):
 
     n = engine.apply_reply(conn, convos.get(conn, cid), ["no way, 5000"], Reply(Intent.COUNTER, 5000), _cfg())
     counter = [m for m in convos.messages(conn, cid) if m["kind"] == "counter"][0]
-    assert counter["price"] == 2000 and counter["status"] == "draft" and n[0].title.startswith("Reply drafted")
-    engine.approve(conn, counter["id"], "Could you do $2,000? I can come today")
+    assert counter["price"] == 2000 and counter["status"] == "approved" and n == []   # counters send on their own
     engine.mark_sent(conn, convos.get_message(conn, counter["id"]))
     c = convos.get(conn, cid)
     assert c["last_offer"] == 2000 and c["counters_used"] == 1
@@ -382,7 +381,7 @@ def test_offers_pages_and_approve_flow(conn, client):
     engine.draft_openers(conn, _cfg(), NOW, rng=random.Random(0))
     conn.commit()
     r = client.get("/inbox")
-    assert r.status_code == 200 and "To approve (1)" in r.text and "$1,700" in r.text
+    assert r.status_code == 200 and "First offers to approve (1)" in r.text and "$1,700" in r.text
     msg = convos.outbox(conn, "draft")[0]
     r = client.post(f"/msg/{msg['id']}/approve", data={"text": "  Would you do $1,700 cash?  "},
                     follow_redirects=False)
@@ -394,3 +393,17 @@ def test_offers_pages_and_approve_flow(conn, client):
                     follow_redirects=False)
     assert "walk-away" in r.headers["location"].replace("%20", " ")
     assert client.post(f"/convo/{msg['conversation_id']}/decide", data={"choice": "bogus"}).status_code == 400
+
+
+def test_first_offers_need_a_tap_and_counters_can_be_made_to_wait(conn):
+    lid = _lead(conn)
+    engine.draft_openers(conn, _cfg(), NOW, rng=random.Random(0))
+    opener = convos.outbox(conn, "draft")[0]
+    assert opener["kind"] == "opener"                                    # first offers always wait for a tap
+    engine.approve(conn, opener["id"])
+    engine.mark_sent(conn, convos.get_message(conn, opener["id"]), seller_name="A", seller_key="9")
+    cid = convos.for_listing(conn, lid)["id"]
+    n = engine.apply_reply(conn, convos.get(conn, cid), ["5000"], Reply(Intent.COUNTER, 5000),
+                           _cfg(approve_replies=True))
+    counter = [m for m in convos.messages(conn, cid) if m["kind"] == "counter"][0]
+    assert counter["status"] == "draft" and n[0].title.startswith("Reply drafted")

@@ -125,7 +125,8 @@ empty_streak = 3            # this many searches in a row with 0 results = quiet
 backoff_hours = [6, 24, 72] # 1st, 2nd, 3rd+ block within 7 days
 
 [messaging]
-approve_mode = true
+approve_mode = true        # first offers wait for your tap in the Offers tab
+approve_replies = false     # counters/answers/follow-ups inside your approved ladder send on their own
 hours = [8, 21]
 daily_cap = { facebook = 10, ksl = 10 }
 followup_days = [3, 7]      # no reply: follow-ups this many days after the offer

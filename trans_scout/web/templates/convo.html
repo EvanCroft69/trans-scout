@@ -1,32 +1,41 @@
 {% extends "base.html" %}
 {% block body %}
-<h1>{{ c.title }}</h1>
-<p class="muted">{{ c.status }}{% if c.seller %} · {{ c.seller }}{% endif %} · asking {{ c.asking|money }}</p>
-{% if error %}<p class="warn">{{ error }}</p>{% endif %}
-<a class="btn" href="/listing/{{ c.listing_id }}">Vehicle details</a>
-<a class="btn" href="{{ c.url }}" target="_blank" rel="noopener">Open listing</a>
+<a class="row" href="/listing/{{ c.listing_id }}"><img src="{{ c.photo }}" alt="">
+  <div class="grow"><div class="t">{{ c.title }}</div>
+  <div class="s"><span class="b {{ c.tone }}">{{ c.label }}</span>{% if c.seller %} · {{ c.seller }}{% endif %} · asking {{ c.asking|money }}</div></div>
+  <span class="chev">›</span></a>
+{% if error %}<p class="err">{{ error }}</p>{% endif %}
 
-<section class="box"><h2>Numbers</h2>
-<p>Offers: {% for s in c.steps %}{{ s|money }}{% if not loop.last %} → {% endif %}{% endfor %}
- · bot agrees up to {{ c.cap|money }} · walk away above {{ c.walk_away|money }}</p>
-<p>Our last offer {{ c.last_offer|money }}{% if c.seller_price %} · seller wants {{ c.seller_price|money }} (profit ≈ {{ c.profit_seller|money }}){% endif %}
-{% if c.agreed %} · <b>agreed {{ c.agreed|money }}</b> (profit ≈ {{ c.profit_agreed|money }}){% endif %}</p>
-{% if c.note %}<p class="muted small">{{ c.note }}</p>{% endif %}
+<section class="box"><h2>The plan</h2>
+<div class="ladder">
+  {% for s in c.steps %}<span class="step {{ 'now' if s == c.last_offer else ('done' if c.last_offer and s < c.last_offer else '') }}">{{ s|money }}</span><span class="arrow">→</span>{% endfor %}
+  <span class="step walk">walk away {{ c.walk_away|money }}</span>
+</div>
+<p class="small muted">The bot agrees on its own at or under {{ c.cap|money }}, asks you between that and {{ c.walk_away|money }}, and says no above it.</p>
+<table class="nums">
+  {% if c.seller_price %}<tr><td>Seller wants</td><td><b>{{ c.seller_price|money }}</b> <span class="small {{ 'pos' if c.profit_seller and c.profit_seller >= (c.min_profit or 0) else 'neg' }}">profit ≈ {{ c.profit_seller|money }}</span></td></tr>{% endif %}
+  {% if c.agreed %}<tr><td>Agreed</td><td><b class="pos">{{ c.agreed|money }}</b> <span class="small">profit ≈ {{ c.profit_agreed|money }}</span></td></tr>{% endif %}
+  <tr><td>Fixed, fast-sale value</td><td>{{ c.fast_sale|money }}</td></tr>
+</table>
+{% if c.note %}<p class="note">{{ c.note }}</p>{% endif %}
 </section>
 
-{% if c.status not in ('closed', 'cold', 'skipped') %}
-<section class="box"><h2>Your call</h2>
+{% if c.status in ('needs_user', 'handoff', 'negotiating', 'offered', 'closed_high', 'agreed') %}
+<section class="box{{ ' alert' if c.status in ('needs_user', 'handoff') }}"><h2>Your call</h2>
 <form method="post" action="/convo/{{ c.id }}/decide" class="track">
-  {% if c.seller_price %}<button class="btn primary" name="choice" value="accept">Accept {{ c.seller_price|money }}</button>{% endif %}
-  <label>Counter <input name="price" inputmode="numeric" placeholder="{{ c.cap }}"></label>
-  <button class="btn" name="choice" value="counter">Send counter</button>
-  <button class="btn" name="choice" value="pass">Pass (polite no)</button>
-  <button class="btn" name="choice" value="takeover">I'll take it from here</button>
+  {% if c.seller_price and c.status == 'needs_user' %}<button class="btn good" name="choice" value="accept">Accept {{ c.seller_price|money }}</button>{% endif %}
+  <label>Counter with <input name="price" inputmode="numeric" placeholder="{{ c.cap }}"></label>
+  <button class="btn primary" name="choice" value="counter">Send counter</button>
+  <div class="btns"><button class="btn ghost" name="choice" value="pass">Pass politely</button>
+  <button class="btn ghost" name="choice" value="takeover">I'll handle it</button></div>
 </form></section>{% endif %}
 
 <section class="box"><h2>Chat</h2>
-{% for m in msgs %}<p class="msg {{ 'me' if m.direction == 'out' else 'them' }}">
-  {{ m.text }}<br><span class="muted small">{{ m.kind }} · {{ m.status }}{% if m.intent %} · read as {{ m.intent }}{% endif %} · {{ (m.sent_at or m.created_at)[:16] }}</span></p>
+<div class="chat">
+{% for m in msgs %}<div class="msg {{ 'me' if m.direction == 'out' else 'them' }}{{ ' draft-msg' if m.status == 'draft' }}">{{ m.text }}
+  <span class="sub">{% if m.status == 'draft' %}waiting for you{% elif m.status == 'approved' %}sending soon{% elif m.status == 'failed' %}not confirmed sent{% else %}{{ (m.sent_at or m.created_at)|when }}{% endif %}{% if m.intent %} · read as {{ m.intent }}{% endif %}</span></div>
 {% else %}<p class="muted">No messages yet.</p>{% endfor %}
+</div>
+<a class="btn" style="margin-top:12px" href="{{ c.url }}" target="_blank" rel="noopener">Open on Facebook</a>
 </section>
 {% endblock %}

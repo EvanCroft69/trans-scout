@@ -1,22 +1,28 @@
-<a class="card" href="/listing/{{ c.id }}">
-  <div class="thumb">{% if c.photo %}<img src="{{ c.photo }}" loading="lazy" alt="">{% endif %}
-    <span class="src {{ c.source }}">{{ c.source|upper }}</span></div>
-  <div class="info">
-    <div class="row1"><b>{{ c.title }}</b></div>
-    <div class="row2"><span class="price">{{ c.price|money }}</span>
-      {% if c.miles is not none %}<span>{{ c.miles }} mi away</span>{% endif %}
-      {% if c.mileage %}<span>{{ "{:,}".format(c.mileage) }} mi</span>{% endif %}</div>
+<a class="card{{ ' dim' if not c.viable and not c.convo_label }}" href="/listing/{{ c.id }}">
+  <div class="hero">
+    {% if c.photo %}<img src="{{ c.photo }}" loading="lazy" alt="">{% endif %}
+    <span class="price-tag">{{ c.price|money }}</span>
+    {% if c.convo_label %}<span class="state b {{ c.convo_tone }}">{{ c.convo_label }}</span>
+    {% elif c.stage and c.stage != 'lead' %}<span class="state b good">{{ c.stage|capitalize }}</span>{% endif %}
+  </div>
+  <div class="body">
+    <div class="t">{{ c.title }}</div>
+    <div class="meta">{% if c.location %}{{ c.location }}{% endif %}{% if c.miles is not none %} · {{ c.miles }} mi away{% endif %}{% if c.mileage %} · {{ "{:,}".format(c.mileage) }} mi{% endif %}</div>
     <div class="badges">
       {% for f in c.failures %}<span class="b fail">{{ f }}{% if c.maybe %}?{% endif %}</span>{% endfor %}
       {% if c.trans %}<span class="b">{{ c.trans }}</span>{% endif %}
-      {% if c.salvage %}<span class="b warn">Salvage</span>{% endif %}
+      {% if c.salvage %}<span class="b warn">Salvage</span>{% elif c.rebuilt %}<span class="b warn">Rebuilt title</span>{% endif %}
       {% if c.other_damage %}<span class="b warn">Damage</span>{% endif %}
       {% if c.over_budget %}<span class="b muted">Over budget</span>{% endif %}
-      {% if c.gen_off %}<span class="b muted">Gen off</span>{% endif %}
-      {% if c.stage and c.stage != 'lead' %}<span class="b stage">{{ c.stage }}</span>{% endif %}
+      {% if c.gen_off %}<span class="b muted">Generation off</span>{% endif %}
     </div>
     <div class="sum">{{ c.summary }}</div>
-    {% if c.v %}<div class="offer">Open <b>{{ c.v.opening|money }}</b> · Target <b>{{ c.v.target|money }}</b> · Max {{ c.v.walk_away|money }}
-      {% if c.profit_at_ask is not none %}<span class="{{ 'pos' if c.profit_at_ask > 0 else 'neg' }}">· {{ c.profit_at_ask|money }} at ask</span>{% endif %}</div>{% endif %}
+    {% if c.viable %}
+    <div class="money">
+      <div><b>{{ c.v.opening|money }}</b><span>first offer</span></div>
+      <div><b>{{ c.v.target|money }}</b><span>target</span></div>
+      <div><b class="{{ 'pos' if c.profit_at_ask and c.profit_at_ask >= (c.min_profit or 0) else '' }}">{{ c.profit_at_ask|money }}</b><span>profit at asking</span></div>
+    </div>
+    {% elif c.v %}<div class="note">No profit at any realistic price: even free it would clear about {{ (c.v.fast_sale - c.v.repair - c.v.transport - c.v.selling)|money }} (your minimum is {{ c.min_profit|money }}).</div>{% endif %}
   </div>
 </a>

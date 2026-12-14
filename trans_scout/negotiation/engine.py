@@ -44,8 +44,11 @@ def convo_of(row: Any) -> Convo:
                  asking=row["asking_at_last_msg"])
 
 
-def _status_for_new(cfg: Mapping[str, Any]) -> str:
-    return "draft" if cfg["messaging"]["approve_mode"] else "approved"
+def _status_for_new(cfg: Mapping[str, Any], opener: bool = False) -> str:
+    """First offers wait for your tap (approve_mode). Counters, answers and follow-ups stay inside the ladder
+    you approved with the opener, so they go out on their own unless approve_replies is on."""
+    m = cfg["messaging"]
+    return "draft" if (m["approve_mode"] if opener else m["approve_replies"]) else "approved"
 
 
 def _queue(conn: sqlite3.Connection, conv_id: int, kind: str, price: int | None, title: str, a: Mapping[str, Any],
@@ -121,7 +124,7 @@ def draft_openers(conn: sqlite3.Connection, cfg: Mapping[str, Any], now: datetim
             continue
         conv_id = convos.create(conn, row["id"], row["source"], asdict(ladder), ladder.opener, row["price"])
         _queue(conn, conv_id, "opener", ladder.opener, row["title"], _json(row["analysis"]),
-               _status_for_new(cfg), rng)
+               _status_for_new(cfg, opener=True), rng)
         made += 1
     if made and cfg["messaging"]["approve_mode"]:
         return [Notice(f"{made} offer{'s' if made > 1 else ''} ready to approve",
@@ -199,7 +202,7 @@ def apply_reply(conn: sqlite3.Connection, conv: Any, texts: Sequence[str], reply
                       seller_price=reply.price)
         _queue(conn, conv["id"], "agree", action.price, title, a, _status_for_new(cfg), rng)
         profit = profit_at(v, action.price) if v.get("fast_sale") else None
-        extra = " Tap to send the confirmation." if cfg["messaging"]["approve_mode"] else ""
+        extra = " Tap to send the confirmation." if cfg["messaging"]["approve_replies"] else ""
         return [Notice(f"PRICE AGREED: {title} ${action.price:,}",
                        f"Est. profit ${profit:,} after repair, fuel and selling. Set up pickup with the seller.{extra}"
                        if profit is not None else f"Set up pickup with the seller.{extra}", path, "high")]
@@ -219,7 +222,7 @@ def apply_reply(conn: sqlite3.Connection, conv: Any, texts: Sequence[str], reply
     convos.update(conn, conv["id"], **base, status="negotiating", seller_price=reply.price)
     _queue(conn, conv["id"], action.template or "counter", action.price, title, a, _status_for_new(cfg), rng)
     return [Notice(f"Reply drafted: {title}", "Approve it in the Offers tab.", path)] \
-        if cfg["messaging"]["approve_mode"] else []
+        if cfg["messaging"]["approve_replies"] else []
 
 
 # ---------------- follow-ups ----------------

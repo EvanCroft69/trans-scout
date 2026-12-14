@@ -16,7 +16,9 @@ from urllib.parse import quote, urlparse
 from trans_scout.config import settings
 from trans_scout.negotiation import engine
 from trans_scout.negotiation.state import profit_at
+from trans_scout import photos
 from trans_scout.storage import convos, db
+from trans_scout.web import views
 
 HERE = Path(__file__).parent
 app = FastAPI(title="Trans Scout", docs_url=None, redoc_url=None)
@@ -46,44 +48,20 @@ def money(v: Any) -> str:
 
 
 templates.env.filters["money"] = money
+templates.env.filters["nice"] = views.nice_title
+templates.env.filters["when"] = views.local_time
 
 
-def card(row: Any) -> dict[str, Any]:
-    """Flatten a listing row + JSON columns into what the templates need."""
-    a = json.loads(row["analysis"] or "{}")
-    v = json.loads(row["valuation"] or "{}") if row["valuation"] else {}
-    f = json.loads(row["fitment"] or "{}") if row["fitment"] else {}
-    photos = json.loads(row["photos"] or "[]")
-    price = row["price"]
-    costs = (v.get("repair", 0) + v.get("transport", 0) + v.get("selling", 0)) if v else 0
-    profit_at_ask = (v["fast_sale"] - costs - price) if v and price is not None else None
-    failures = [x for x, k in (("Trans", "trans_failure"), ("AFM", "afm_failure")) if a.get(k) in ("yes", "maybe")]
-    keys = row.keys()
-    return {
-        "id": row["id"], "source": row["source"],
-        "url": row["url"] if str(row["url"]).startswith(("https://", "http://")) else "#", "title": row["title"], "price": price,
-        "mileage": row["mileage"], "location": row["location"],
-        "miles": round(row["road_miles"]) if row["road_miles"] is not None else None,
-        "photo": photos[0] if photos else None, "photos": photos,
-        "summary": a.get("summary", ""), "symptoms": a.get("symptoms", []), "failures": failures,
-        "maybe": any(a.get(k) == "maybe" for k in ("trans_failure", "afm_failure")),
-        "confidence": a.get("confidence"), "grade": a.get("grade"), "title_status": a.get("title_status"),
-        "salvage": a.get("title_status") == "salvage", "other_damage": a.get("other_damage"),
-        "trans": f.get("trans"), "platform": f.get("platform"), "verify": f.get("verify"),
-        "v": v, "profit_at_ask": profit_at_ask,
-        "stage": row["stage"] if "stage" in keys else None,
-        "notes": row["notes"] if "notes" in keys else "",
-        "first_seen": row["first_seen"], "description": row["description"] or "",
-        "price_history": json.loads(row["price_history"] or "[]"),
-        "seller_type": row["seller_type"],
-        "over_budget": bool(v) and v.get("opening", 0) > settings()["capital"]["max_spend_per_vehicle"],
-        "gen_off": bool(f) and f.get("platform") not in settings()["capital"]["generations"]
-                   and f.get("platform") in ("GMT800", "GMT900", "K2XX", "T1XX"),
-    }
+def page(request: Request, name: str, ctx: dict[str, Any]):
+    """Render a page with the header status line and tab badges every page shows."""
+    from trans_scout.negotiation.runner import is_hot
+    with db.session() as conn:
+        extra = {"status": views.bot_status(conn, is_hot(settings())), "badges": views.badges(conn)}
+    return templates.TemplateResponse(request, name, extra | ctx)
 
 
-def _sort_key(c: dict[str, Any]) -> float:
-    return -(c["profit_at_ask"] if c["profit_at_ask"] is not None else -10**9)
+def _convos_by_listing(conn: Any) -> dict[int, Any]:
+    return {r["listing_id"]: r for r in conn.execute("SELECT * FROM conversations")}
 
 
 @app.get("/", response_class=HTMLResponse)
@@ -93,11 +71,12 @@ def feed(request: Request, source: str | None = None, failure: str | None = None
         raise HTTPException(400, "bad source")
     with db.session() as conn:
         rows = db.leads(conn, stages=stages, source=source or None)
-    cards = [card(r) for r in rows]
-    if failure in ("Trans", "AFM"):
+        conv = _convos_by_listing(conn)
+    cards = [views.card(r, conv.get(r["id"])) for r in rows]
+    if failure in ("Transmission", "AFM"):
         cards = [c for c in cards if failure in c["failures"]]
-    cards.sort(key=_sort_key)
-    return templates.TemplateResponse(request, "feed.html", {
+    cards.sort(key=views.sort_key)
+    return page(request, "feed.html", {
         "cards": cards, "source": source or "", "failure": failure or "", "show": show, "tab": "leads"})
 
 
@@ -105,12 +84,13 @@ def feed(request: Request, source: str | None = None, failure: str | None = None
 def detail(request: Request, listing_id: int):
     with db.session() as conn:
         row = db.get_listing(conn, listing_id)
+        conv = convos.for_listing(conn, listing_id) if row is not None else None
     if row is None:
         raise HTTPException(404)
     history = json.loads(row["stage_history"] or "[]") if row["stage_history"] else []
     deal = {k: row[k] for k in ("buy_price", "repair_actual", "other_costs", "list_price", "sale_price")}
-    return templates.TemplateResponse(request, "detail.html", {
-        "c": card(row), "history": history, "deal": deal, "stages": db.STAGES, "tab": "leads"})
+    return page(request, "detail.html", {
+        "c": views.card(row, conv), "history": history, "deal": deal, "stages": db.STAGES, "tab": "leads"})
 
 
 def _opt_int(value: str | None) -> int | None:
@@ -148,8 +128,8 @@ def set_stage(listing_id: int, stage: str = Form(...), notes: str = Form(""),
 def deals(request: Request):
     with db.session() as conn:
         rows = db.leads(conn, stages=OWNED + ("sold",))
-    cards = [card(r) | {"buy_price": r["buy_price"], "sale_price": r["sale_price"]} for r in rows]
-    return templates.TemplateResponse(request, "deals.html", {"cards": cards, "tab": "deals"})
+    cards = [views.card(r) | {"buy_price": r["buy_price"], "sale_price": r["sale_price"]} for r in rows]
+    return page(request, "deals.html", {"cards": cards, "tab": "deals"})
 
 
 @app.get("/goals", response_class=HTMLResponse)
@@ -159,7 +139,7 @@ def goals(request: Request):
     with db.session() as conn:
         stats = db.goal_stats(conn, month)
     goal = cfg["goals"]["monthly_profit"]
-    return templates.TemplateResponse(request, "goals.html", {
+    return page(request, "goals.html", {
         "s": stats, "goal": goal, "pct": min(100, round(100 * stats["profit"] / goal)) if goal else 0,
         "tab": "goals", "month": month})
 
@@ -171,7 +151,7 @@ def market_view(request: Request):
     latest = json.loads(scans[0]["market"]) if scans else None
     history = [{"at": r["finished_at"], "site": r["site"], **json.loads(r["market"])["totals"],
                 "opened": json.loads(r["run_stats"]).get("analyzed", 0)} for r in scans]
-    return templates.TemplateResponse(request, "market.html", {
+    return page(request, "market.html", {
         "m": latest, "history": history, "tab": "market"})
 
 
@@ -179,7 +159,11 @@ def _conv_view(row: Any) -> dict[str, Any]:
     v = json.loads(row["valuation"] or "{}") if row["valuation"] else {}
     lad = json.loads(row["ladder"])
     sp = row["seller_price"]
-    return {"id": row["id"], "listing_id": row["listing_id"], "title": row["title"], "status": row["status"],
+    label, tone = views.CONVO_LABEL.get(row["status"], (row["status"], "info"))
+    return {"id": row["id"], "listing_id": row["listing_id"], "title": views.nice_title(row["title"]),
+            "status": row["status"], "label": label, "tone": tone,
+            "photo": f"/photo/{row['listing_id']}/0", "last_in": row["last_in_at"], "last_out": row["last_out_at"],
+            "fast_sale": v.get("fast_sale"), "min_profit": v.get("min_profit"), "target": v.get("target"),
             "asking": row["price"], "last_offer": row["last_offer"], "seller_price": sp,
             "agreed": row["agreed_price"], "cap": lad["cap"], "walk_away": lad["walk_away"], "steps": lad["steps"],
             "profit_seller": profit_at(v, sp) if v.get("fast_sale") and sp else None,
@@ -190,12 +174,19 @@ def _conv_view(row: Any) -> dict[str, Any]:
 @app.get("/inbox", response_class=HTMLResponse)
 def inbox(request: Request):
     with db.session() as conn:
-        drafts = [dict(m) for m in convos.outbox(conn, "draft")]
+        drafts = []
+        for m in convos.outbox(conn, "draft"):
+            row = db.get_listing(conn, m["listing_id"])
+            c = views.card(row)
+            drafts.append(dict(m) | {"title": c["title"], "photo": c["photo"], "asking": c["price"],
+                                     "miles": c["miles"], "failures": c["failures"], "maybe": c["maybe"],
+                                     "summary": c["summary"], "v": c["v"],
+                                     "profit": profit_at(c["v"], m["price"]) if c["v"].get("fast_sale") and m["price"] else None})
         queued = [dict(m) for m in convos.outbox(conn, "approved")]
         groups = {k: [_conv_view(r) for r in convos.by_status(conn, *st)] for k, st in (
             ("decide", ("needs_user", "handoff")), ("agreed", ("agreed",)),
             ("live", ("offered", "negotiating", "closed_high")))}
-    return templates.TemplateResponse(request, "inbox.html", {
+    return page(request, "inbox.html", {
         "drafts": drafts, "queued": queued, "g": groups, "tab": "offers",
         "approve_mode": settings()["messaging"]["approve_mode"]})
 
@@ -207,7 +198,7 @@ def convo_page(request: Request, conv_id: int, error: str = ""):
         if row is None:
             raise HTTPException(404)
         msgs = [dict(m) for m in convos.messages(conn, conv_id)]
-    return templates.TemplateResponse(request, "convo.html", {
+    return page(request, "convo.html", {
         "c": _conv_view(row), "msgs": msgs, "tab": "offers", "error": error[:200]})
 
 
@@ -242,6 +233,20 @@ def convo_decide(conv_id: int, choice: str = Form(...), price: str = Form("")):
             conn.rollback()
             return RedirectResponse(f"/convo/{conv_id}?error={quote(str(exc)[:150])}", status_code=303)
     return RedirectResponse(f"/convo/{conv_id}", status_code=303)
+
+
+@app.get("/photo/{listing_id}/{n}")
+def photo(listing_id: int, n: int):
+    if not 0 <= n < photos.KEEP:
+        raise HTTPException(404)
+    with db.session() as conn:
+        row = db.get_listing(conn, listing_id)
+    if row is None:
+        raise HTTPException(404)
+    p = photos.get(listing_id, n, json.loads(row["photos"] or "[]"))
+    if p is None:
+        return FileResponse(HERE / "static" / "no-photo.svg", media_type="image/svg+xml")
+    return FileResponse(p, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=604800"})
 
 
 @app.get("/manifest.webmanifest")

@@ -15,7 +15,7 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Any, Mapping
 
-from trans_scout import geo, market, pipeline
+from trans_scout import geo, market, photos, pipeline
 from trans_scout.analysis import fitment as fit
 from trans_scout.collectors.base import BotCheck, browser, first_page
 from trans_scout.collectors.facebook import is_candidate
@@ -126,8 +126,9 @@ def store_and_analyze(name: str, run_id: int, listings: list[Listing], cfg: Mapp
         db.expire_stale(conn, name)
         conn.commit()
         stats = pipeline.run(conn, cfg, limit=200)
-        for lid in ids:
+        for lid, listing in zip(ids, listings):
             db.log_read(conn, run_id, lid)
+            photos.cache(lid, listing.photos)       # Facebook photo links expire; keep copies while fresh
         conn.commit()
         return stats
     finally:
