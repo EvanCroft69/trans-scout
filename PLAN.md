@@ -309,3 +309,14 @@ Tuning knobs: `[market_value]` and `[deal_filter]` in settings.toml.
   cut-off previews go to the user.
 - NOT yet verified live: the actual send (opener and popup reply). First approved sends are the test; any send the
   bot can't confirm is marked failed + pushed to the user, never retried.
+
+## Coverage + valuation update (2026-12-14)
+- Facebook model pages are per exact model name ("Silverado 1500 Crew Cab", "1500 Extended Cab", ...), so they miss
+  most trucks. Searches now use make pages (chevrolet, gmc, cadillac, pontiac) and filter models locally.
+- Every Facebook search returns ~100 true results, then restarts at a low price with unrelated vehicles. Cheapest-
+  first deal searches detect the restart and re-search the same band from the highest price reached (up to 8 pages
+  per band), so the whole price band is covered. Newest-first market searches see the newest ~100 per make per scan.
+- Resale: asking comps x0.90 (asking_to_sale); listings gone within 21 days blend in as sold comps; trim/cab/drive
+  factors in [valuation.trim].
+- The user's own offers went to 2007-2014 Tahoe/Yukon/Yukon XL/Suburban (top trims). Those are "preferred" and read
+  right after titles that name a problem; problem titles are opened at any asking price; 20 reads per scan.

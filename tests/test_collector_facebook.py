@@ -88,16 +88,44 @@ def test_absurd_price_is_dropped():
     assert c is not None and c.price is None
 
 
-def test_full_scan_uses_model_pages_with_filters():
+def test_search_plan_uses_make_pages_and_runs_in_full():
     from trans_scout.collectors.facebook import DEAL_SEARCHES, GENERAL_SEARCHES, MARKET_SEARCHES, plan_searches
     url = DEAL_SEARCHES[0].url()
-    assert "/marketplace/saltlakecity/chevrolet-silverado?" in url
-    for part in ("minYear=1999", "maxYear=2006", "maxPrice=3500", "minPrice=400", "radius=644", "sortBy=price_ascend"):
-        assert part in url
+    assert "/marketplace/category/chevrolet?" in url and "sortBy=price_ascend" in url and "radius=644" in url
+    assert {s.target for s in DEAL_SEARCHES} == {"chevrolet", "gmc", "cadillac", "pontiac"}
     assert all(s.sort == "creation_time_descend" for s in MARKET_SEARCHES)
-    g = GENERAL_SEARCHES[0].url()
-    assert "/marketplace/saltlakecity/search?query=" in g and "minYear" not in g
+    assert "/search?query=" in GENERAL_SEARCHES[0].url()
     plan = plan_searches()
     assert len(plan) == len(DEAL_SEARCHES) + len(GENERAL_SEARCHES) + len(MARKET_SEARCHES)
     assert plan == plan_searches()          # full scan every time, no rotation
 
+
+def test_padding_detected_when_other_makes_take_over():
+    from trans_scout.collectors.facebook import padded
+    chevy = ("chevrolet", "chevy")
+    real = ["2010 Chevrolet tahoe"] * 30 + ["2009 Chevy 1500"] * 10
+    assert not padded(real, chevy)
+    tail = ["2008 Ford f-150"] * 32 + ["2011 Chevrolet cruze"] * 8           # 20% chevy in the last 40
+    assert padded(real + tail, chevy)
+    assert not padded(["2008 Ford f-150"] * 10, chevy)                       # too few cards to judge
+    assert not padded(["2008 Ford f-150"] * 60, ())                          # keyword searches never pad-stop
+
+
+def test_facebook_short_titles_are_gm_trucks():
+    from trans_scout.analysis.fitment import card_in_scope, normalize_model
+    assert normalize_model("2007 Chevrolet 1500 extended cab") == "silverado 1500"
+    assert normalize_model("2010 GMC 1500 crew cab") == "sierra 1500"
+    assert card_in_scope("2012 Chevrolet 1500 regular cab", 2012)[0]
+
+
+def test_cap_detection_and_follow_up_pages():
+    from trans_scout.collectors.facebook import DEAL_SEARCHES, MARKET_SEARCHES, next_page, real_count
+    band = DEAL_SEARCHES[1]                                   # chevrolet 2007-2014 <= $6,000
+    capped = list(range(200, 1700, 15))                       # 100 true results up to $1,685 ...
+    restart = [200, 250, 300]                                 # ... then Facebook starts over
+    assert real_count(capped + restart) == 100
+    nxt = next_page(band, capped + restart)
+    assert nxt.min_price == 1685 and nxt.max_price == band.max_price and nxt.min_year == band.min_year
+    assert next_page(band, list(range(200, 900, 20)) + restart) is None       # under the cap: band covered
+    assert next_page(band, list(range(5000, 6100, 10))) is None               # reached the band's top
+    assert next_page(MARKET_SEARCHES[0], capped) is None                      # newest-first: no paging

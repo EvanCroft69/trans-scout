@@ -37,24 +37,38 @@ outlier_floor = 0.40        # asking prices under 40% of the group median are tr
 min_comps = 4
 mileage_band = 40000
 days = 60                   # only listings seen in the last 60 days count
+asking_to_sale = 0.90       # vehicles sell ~10% under asking; applied to asking-price comps
+sold_window_days = 21       # a listing gone within this many days of first being seen = probably sold
+min_sold_comps = 5          # sold comps needed before they count
+sold_to_sale = 0.97         # last asking price of a sold listing -> what it actually went for
+sold_full_weight = 15       # with this many sold comps, sold prices replace asking prices entirely
 
 [deal_filter]               # which listings are worth opening (collectors pick from search cards)
-max_price_ratio = 0.60      # asking / realistic fixed value; above this it's priced like a runner
+max_price_ratio = 1.0       # asking / fixed value; above it the seller wants more than it's worth fixed
+                            #   (titles naming a problem are opened at any ask: the user lowballs regardless)
 min_price = 400             # $1, $100, $123 placeholders are not real prices
 max_road_miles = 400        # ABSOLUTE cap
 assumed_repair = 1500       # worst case before the AI has read the listing
-max_reads_per_scan = 10     # listings opened per scan, best profit-at-asking-price first
+max_reads_per_scan = 20     # listings opened per scan, best first (still bounded by the daily page budget)
 scam_ratio = 0.15           # newer trucks (scam_min_year+) asking under 15% of value are almost always scams
 scam_min_year = 2012        #   or down-payment ads ("2018 Suburban LTZ $1,000")
 # Open order: problem words in the title > surfaced by a problem-keyword search > cheap (<= cheap_ratio) > rest
-lowball_floor_pct = 0.40    # deepest lowball a seller plausibly takes; cards that can't profit even there are skipped
+lowball_floor_pct = 0.30    # deepest lowball a seller plausibly takes; cards that can't profit even there are skipped
 cheap_ratio = 0.35          # asking under 35% of fixed value with no other signal: worth a look
 max_ratio_no_signal = 0.55  # no problem signal and asking over 55% of value: almost always a running truck
+# The user's own offers (Dec 2026) went to 2007-2014 Tahoes, Yukons, Yukon XLs and Suburbans, mostly top trims.
+preferred_groups = ["tahoe/yukon", "suburban/yukon xl", "yukon denali", "escalade"]
+preferred_years = [2007, 2014]
 
 [valuation]
 comp_percentile = 10        # fast_sale = this percentile of private-party running comps
 min_comps = 3
 mileage_band = 25000
+[valuation.trim]            # comps are a typical mid-trim crew/extended 4x4; adjust for what this one is
+top = 1.08                  # LTZ, SLT, Denali, High Country, Platinum, Premier, AT4, SS
+base = 0.90                 # WT, work truck, LS, SL, base, fleet, police
+regular_cab = 0.85          # trucks only
+two_wd = 0.93
 [valuation.baseline_fast_sale]   # used until enough local comps are collected (KSL/FB sample 2026-12-13)
 GMT800 = 4000
 GMT900 = 6000
@@ -122,6 +136,7 @@ max_message_pages_per_day = 100  # inbox checks + offer/reply sends; separate so
 search_pause = [12, 30]     # seconds between searches
 read_pause = [25, 60]       # seconds between opening listings
 empty_streak = 3            # this many searches in a row with 0 results = quiet throttling -> stop + back off
+max_scrolls_per_scan = 400  # result-page scrolls per scan, across all searches (each search also stops at its end)
 backoff_hours = [6, 24, 72] # 1st, 2nd, 3rd+ block within 7 days
 
 [messaging]

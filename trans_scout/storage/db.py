@@ -448,7 +448,8 @@ def market_comp_rows(conn: sqlite3.Connection, source: str | None = None, days: 
     """Priced listings that represent the running-truck market. Cheapest-first deal searches would bias this
     low (they are mostly broken trucks), so once market searches have been recorded only listings seen in a
     'market' search count. Listings the AI found failed are excluded either way."""
-    q = ("SELECT title, model, year, mileage, price FROM listings WHERE price > 0 "
+    q = ("SELECT title, model, year, mileage, price, active, "
+         "julianday(last_seen) - julianday(first_seen) AS days_seen FROM listings WHERE price > 0 "
          "AND datetime(last_seen) > datetime('now', ?) "
          "AND lower(title) NOT LIKE '%diesel%' AND lower(title) NOT LIKE '%duramax%' "
          "AND coalesce(json_extract(analysis, '$.trans_failure'), 'no') NOT IN ('yes', 'maybe') "

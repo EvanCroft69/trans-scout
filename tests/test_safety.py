@@ -53,6 +53,8 @@ def test_usage_counts_from_recorded_scans(tmp_path, monkeypatch):
         db.log_search(conn, run, {"kind": "deal", "target": "t", "min_year": 1, "max_year": 2, "min_price": 1,
                                   "max_price": 2, "sort": "s", "url": "u"}, [], 1.0, None)
         db.finish_run(conn, run, "blocked", {})
+        crashed = db.start_run(conn, "facebook", None, "{}")          # died before its first search
+        db.finish_run(conn, crashed, "error", {})
         u = safety.usage(conn, "facebook", datetime.now())
     assert u.scans_today == 1 and u.page_loads_today == 1 and u.blocks_last_7d == 1 and u.first_scan
 

@@ -25,7 +25,9 @@ def usage(conn: sqlite3.Connection, site: str, now: datetime) -> Usage:
     one = lambda q, *a: conn.execute(q, a).fetchone()[0]  # noqa: E731
     first = one("SELECT min(started_at) FROM scan_runs WHERE site=?", site)
     return Usage(
-        scans_today=one("SELECT count(*) FROM scan_runs WHERE site=? AND started_at >= ?", site, day),
+        # Only scans that actually loaded pages count (a scan that crashed before its first search didn't).
+        scans_today=one("SELECT count(*) FROM scan_runs r WHERE site=? AND started_at >= ? "
+                        "AND EXISTS (SELECT 1 FROM search_log s WHERE s.run_id = r.id)", site, day),
         page_loads_today=one("SELECT count(*) FROM search_log s JOIN scan_runs r ON r.id=s.run_id "
                              "WHERE r.site=? AND r.started_at >= ?", site, day)
         + one("SELECT count(*) FROM read_log l JOIN scan_runs r ON r.id=l.run_id "

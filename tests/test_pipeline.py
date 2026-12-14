@@ -69,8 +69,9 @@ def test_comps_drive_fast_sale(conn):
     pipeline.evaluate(conn, row, CFG, analyze=fake(Analysis(trans_failure=Verdict.YES, grade="B", title_status="clean")))
     import json
     v = json.loads(db.get_listing(conn, row["id"])["valuation"])
-    # Market rows include the $2,500 truck itself; it is dropped as a broken outlier. p25 of 9000..11000.
-    assert v["comps_used"] == 4 and v["fast_sale"] == 9375
+    # Market rows include the $2,500 truck itself; it is dropped as a broken outlier. p25 of 9000..11000
+    # x 0.90 asking-to-sale.
+    assert v["comps_used"] == 4 and v["fast_sale"] == round(9375 * 0.90)
 
 
 def test_fast_sale_grade_relative_to_b():

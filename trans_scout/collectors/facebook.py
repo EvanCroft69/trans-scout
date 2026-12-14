@@ -10,7 +10,7 @@ from __future__ import annotations
 from trans_scout.photos import real as real_photos
 
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Callable
 import logging
 import re
@@ -29,23 +29,27 @@ RADIUS_KM = 644                # 400 mi
 
 @dataclass(frozen=True)
 class Search:
-    """One Marketplace search. kind: 'deal' (model page, one generation, cheapest first), 'market' (model page,
-    all years, newest first: an unbiased sample for resale prices) or 'general' (regular Marketplace keywords,
-    for trucks posted outside the Vehicles category)."""
+    """One Marketplace search. kind: 'deal' (one make, one generation, cheapest first), 'market' (one make,
+    newest first: every new listing since the last scan, and an unbiased sample for resale prices) or 'general'
+    (regular Marketplace keywords, for trucks posted outside the Vehicles category)."""
     kind: str
-    target: str                      # model page slug (deal/market) or keyword query (general)
+    target: str                      # make slug (deal/market) or keyword query (general)
     min_year: int = 0
     max_year: int = 0
     max_price: int = 40000
-    min_price: int = 400
+    min_price: int = 200
     sort: str = "price_ascend"
-    scrolls: int = 4
+    scrolls: int = 30                # upper bound; a search stops earlier at its end or at Facebook's padding
 
     def url(self) -> str:
         common = f"minPrice={self.min_price}&maxPrice={self.max_price}&radius={RADIUS_KM}&sortBy={self.sort}&exact=false"
         if self.kind == "general":
             return f"{BASE}/marketplace/{CITY}/search?query={quote(self.target)}&{common}"
-        return f"{BASE}/marketplace/{CITY}/{self.target}?minYear={self.min_year}&maxYear={self.max_year}&{common}"
+        return f"{BASE}/marketplace/category/{self.target}?minYear={self.min_year}&maxYear={self.max_year}&{common}"
+
+    @property
+    def make_words(self) -> tuple[str, ...]:
+        return MAKE_WORDS.get(self.target, ())
 
     @property
     def label(self) -> str:
@@ -54,35 +58,77 @@ class Search:
         return f"{self.kind} {self.target} {self.min_year}-{self.max_year} <=${self.max_price}"
 
 
-# Facebook's Vehicles category ignores ?query= and year filters, but its per-model pages (from the Make/Model
-# filter links) honor year, price and sort. Listings are split between e.g. chevrolet-silverado and
-# chevrolet-silverado-1500, so both are searched.
-GENS = ((1999, 2006, 3500), (2007, 2014, 6000), (2015, 2019, 11000))
-DEAL_PAGES: dict[str, tuple[tuple[int, int, int], ...]] = {
-    "chevrolet-silverado": GENS, "chevrolet-silverado-1500": GENS, "gmc-sierra": GENS,
-    "chevrolet-tahoe": GENS, "chevrolet-suburban": GENS, "gmc-yukon": GENS,
-    "chevrolet-avalanche": ((2002, 2013, 5000),), "cadillac-escalade": ((2002, 2014, 7000),),
-    "chevrolet-silverado-2500": ((2001, 2019, 9000),),
+# Facebook tags each listing with one exact model name ("Silverado 1500 Crew Cab", "1500 Extended Cab",
+# "Silverado (Classic) 1500 ..."), each with its own page, so model pages miss most trucks (live check
+# 2026-12-14: the Silverado 1500 page had 2 cheap 2007-2014 trucks; the Chevrolet make page had ~90 Chevys).
+# Make pages hold every listing of that make. When a make's real results run out, Facebook keeps scrolling
+# with unrelated vehicles; the scan stops there (see padded()) and filters to in-scope models locally.
+MAKE_WORDS = {"chevrolet": ("chevrolet", "chevy"), "gmc": ("gmc",), "cadillac": ("cadillac",),
+              "pontiac": ("pontiac",)}
+DEAL_BANDS: dict[str, tuple[tuple[int, int, int], ...]] = {
+    "chevrolet": ((1999, 2006, 3500), (2007, 2014, 6000), (2015, 2021, 11000)),
+    "gmc": ((1999, 2006, 3500), (2007, 2014, 6000), (2015, 2021, 11000)),
+    "cadillac": ((2002, 2014, 7000),),
+    "pontiac": ((2008, 2009, 8000),),
 }
-DEAL_SEARCHES = tuple(Search("deal", page, lo, hi, cap) for page, gens in DEAL_PAGES.items() for lo, hi, cap in gens)
+DEAL_SEARCHES = tuple(Search("deal", make, lo, hi, cap) for make, bands in DEAL_BANDS.items()
+                      for lo, hi, cap in bands)
 
-MARKET_PAGES = ("chevrolet-silverado", "chevrolet-silverado-1500", "gmc-sierra", "chevrolet-tahoe",
-                "chevrolet-suburban", "gmc-yukon", "chevrolet-avalanche", "cadillac-escalade",
-                "chevrolet-silverado-2500", "chevrolet-express", "chevrolet-camaro", "chevrolet-corvette",
-                "pontiac-g8")
-MARKET_SEARCHES = tuple(Search("market", page, 1999, 2020, 40000, sort="creation_time_descend", scrolls=6)
-                        for page in MARKET_PAGES)
+MARKET_SEARCHES = (
+    Search("market", "chevrolet", 1999, 2021, 40000, sort="creation_time_descend", scrolls=40),
+    Search("market", "gmc", 1999, 2021, 40000, sort="creation_time_descend", scrolls=40),
+    Search("market", "cadillac", 2002, 2014, 40000, sort="creation_time_descend", scrolls=12),
+    Search("market", "pontiac", 2008, 2009, 40000, sort="creation_time_descend", scrolls=6),
+)
 
 GENERAL_QUERIES = ("silverado needs transmission", "tahoe needs transmission", "sierra transmission",
                    "suburban transmission", "yukon transmission", "silverado lifter tick", "tahoe lifter",
                    "chevy truck mechanic special", "silverado runs but", "tahoe slipping")
-GENERAL_SEARCHES = tuple(Search("general", q, max_price=12000, sort="creation_time_descend", scrolls=2)
+GENERAL_SEARCHES = tuple(Search("general", q, max_price=12000, sort="creation_time_descend", scrolls=3)
                          for q in GENERAL_QUERIES)
 
 
 def plan_searches() -> list[Search]:
     """The full scan, every time: deals first (most time-sensitive), then keywords, then the market."""
     return list(DEAL_SEARCHES) + list(GENERAL_SEARCHES) + list(MARKET_SEARCHES)
+
+
+REAL_CAP = 90          # Facebook returns ~100 true results per search; this many means the search was cut short
+MAX_PAGES_PER_BAND = 8
+
+
+def real_count(prices: list[int | None]) -> int:
+    """Cheapest-first results: how many cards come before Facebook starts over at a low price with
+    'other results' (the true results ran out or hit Facebook's ~100 cap)."""
+    top = 0
+    for i, p in enumerate(prices):
+        if p is None:
+            continue
+        if top >= 1000 and p < 0.6 * top:
+            return i
+        top = max(top, p)
+    return len(prices)
+
+
+def next_page(search: Search, prices: list[int | None]) -> Search | None:
+    """The follow-up search when a cheapest-first search was cut off by the cap: same band, starting at the
+    highest price reached. None when the band is fully covered."""
+    if search.sort != "price_ascend" or search.kind != "deal":
+        return None
+    n = real_count(prices)
+    reached = max((p for p in prices[:n] if p is not None), default=0)
+    if n < REAL_CAP or reached >= search.max_price or reached <= search.min_price:
+        return None
+    return replace(search, min_price=reached)
+
+
+def padded(titles: list[str], make_words: tuple[str, ...], window: int = 40, min_share: float = 0.25) -> bool:
+    """True once a make search has run past its real results: under min_share of the last `window` new cards
+    are that make (Facebook fills the rest of the page with other vehicles)."""
+    if not make_words or len(titles) < window:
+        return False
+    recent = [t.lower() for t in titles[-window:]]
+    return sum(any(w in t for w in make_words) for t in recent) / window < min_share
 
 
 MAX_DETAIL_PER_RUN = 10       # listings read per run; each listing is read once, ever
@@ -199,19 +245,40 @@ class FacebookCollector:
         return text
 
     async def _search(self, page: Page, search: Search) -> list[Listing]:
+        """Scroll until the results end, Facebook pads with other makes, or the search's scroll cap."""
         await page.goto(search.url(), wait_until="domcontentloaded", timeout=45000)
         await pause(5, 9)
         await self._text(page)
-        seen = 0
-        for _ in range(search.scrolls):
+        found: dict[str, Listing] = {}
+        titles: list[str] = []
+        prices: list[int | None] = []
+        stalls, why = 0, "scroll cap"
+        for n in range(search.scrolls + 1):
+            before = len(found)
+            for href, text in await page.evaluate(CARD_JS):
+                card = parse_card(href, text)
+                if card and card.source_id not in found:
+                    found[card.source_id] = card
+                    titles.append(card.title)
+                    prices.append(card.price)
+            if search.sort == "price_ascend" and real_count(prices) < len(prices) - 10:
+                why = "true results ended"
+                break
+            if search.sort != "price_ascend" and padded(titles, search.make_words):
+                why = "past the make's results"
+                break
+            stalls = stalls + 1 if len(found) == before and n else 0
+            if stalls >= 2:
+                why = "end of results"
+                break
+            if n == search.scrolls or self.scrolls_left <= 0:
+                why = "scroll cap" if n == search.scrolls else "scan scroll budget"
+                break
+            self.scrolls_left -= 1
             await page.mouse.wheel(0, 3000)
             await pause(2, 4)
-            count = await page.evaluate("() => document.querySelectorAll('a[href*=\"/marketplace/item/\"]').length")
-            if count == seen:
-                break
-            seen = count
-        cards = [parse_card(h, t) for h, t in await page.evaluate(CARD_JS)]
-        return [c for c in cards if c is not None]
+        log.info("facebook: %s: %d cards, %d scrolls, stopped: %s", search.label, len(found), n, why)
+        return list(found.values())
 
     async def _detail(self, page: Page, card: Listing) -> Listing:
         await page.goto(card.url, wait_until="domcontentloaded", timeout=45000)
@@ -230,8 +297,9 @@ class FacebookCollector:
         return parse_detail(text, card, photos)
 
     def __init__(self, search_pause: tuple[float, float] = (12, 30), read_pause: tuple[float, float] = (25, 60),
-                 empty_streak: int = 3):
+                 empty_streak: int = 3, scroll_budget: int = 400):
         self.search_pause, self.read_pause, self.empty_streak = search_pause, read_pause, empty_streak
+        self.scrolls_left = scroll_budget          # per scan: bounds how hard a scan pages through results
 
     async def search(self, page: Page, on_search: Callable[[Search, list[Listing], float, str | None], None]
                      | None = None, budget: int | None = None) -> list[Listing]:
@@ -243,7 +311,13 @@ class FacebookCollector:
             searches = searches[:max(budget, 0)]
         cards: dict[str, Listing] = {}
         empty = 0
-        for i, search in enumerate(searches):
+        queue, i, pages = list(searches), -1, {}
+        while queue:
+            search = queue.pop(0)
+            i += 1
+            if budget is not None and i >= budget:
+                log.warning("facebook: page budget reached; %d searches skipped", len(queue) + 1)
+                break
             started, found, error = time.monotonic(), [], None
             try:
                 found = await self._search(page, search)
@@ -261,9 +335,16 @@ class FacebookCollector:
             if empty >= self.empty_streak:
                 raise BotCheck(f"{empty} searches in a row returned nothing (quiet throttling?)")
             log.info("facebook: %s: %d cards, %d in scope", search.label, len(found), sum(map(is_candidate, found)))
-            if i < len(searches) - 1:
+            nxt = next_page(search, [c.price for c in found])
+            band = (search.target, search.min_year)
+            if nxt and pages.get(band, 1) < MAX_PAGES_PER_BAND:
+                pages[band] = pages.get(band, 1) + 1
+                queue.insert(0, nxt)               # finish this price band before moving on
+            elif nxt:
+                log.warning("facebook: %s still cut off after %d pages", search.label, MAX_PAGES_PER_BAND)
+            if queue:
                 await pause(*self.search_pause)
-        log.info("facebook: %d in-scope cards from %d searches", len(cards), len(searches))
+        log.info("facebook: %d in-scope cards from %d searches", len(cards), i + 1)
         return list(cards.values())
 
     async def read(self, page: Page, picked: list[Listing]) -> list[Listing]:

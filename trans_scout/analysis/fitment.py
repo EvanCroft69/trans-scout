@@ -107,6 +107,9 @@ def normalize_model(text: str) -> str | None:
     # Facebook labels many years "(classic)"; the year decides the platform, so the label is dropped.
     t = " " + re.sub(r"[^a-z0-9.\- ]", " ", re.sub(r"\(?\bclassic\b\)?", " ", text.lower())) + " "
     t = re.sub(r"\s+", " ", t)
+    # Facebook's own model list titles many GM trucks "Chevrolet 1500 Extended Cab" / "GMC 2500 HD".
+    t = re.sub(r" (?:chevrolet|chevy) (1500|2500|3500)( hd)? ", lambda m: f" silverado {m.group(1)}{'hd' if m.group(2) else ''} ", t)
+    t = re.sub(r" gmc (1500|2500|3500)( hd)? ", lambda m: f" sierra {m.group(1)}{'hd' if m.group(2) else ''} ", t)
     for name in table().models:
         if f" {name} " in t:
             return name

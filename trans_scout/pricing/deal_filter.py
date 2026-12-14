@@ -31,7 +31,7 @@ class CardScore:
 def score_card(*, title: str, price: int | None, road_miles: float | None,
                fixed_value: int | None, cfg: Mapping[str, Any], year: int | None = None,
                reposts: int = 1, scope: tuple[bool, str] = (True, ""),
-               cheapest_repair: int | None = None) -> CardScore:
+               cheapest_repair: int | None = None, problem_title: bool = False) -> CardScore:
     """reposts: how many listings in this scan share this title and price (scammers repost across cities)."""
     f = cfg["deal_filter"]
     if price is None or price < f["min_price"] or PLACEHOLDER.fullmatch(str(price)):
@@ -51,7 +51,7 @@ def score_card(*, title: str, price: int | None, road_miles: float | None,
         return CardScore(False, f"same title+price posted {reposts}x (likely scam)", ratio, profit, fixed_value)
     if year and year >= f["scam_min_year"] and ratio < f["scam_ratio"]:
         return CardScore(False, f"too cheap to be real ({ratio:.0%} of value, likely scam)", ratio, profit, fixed_value)
-    if ratio > f["max_price_ratio"]:
+    if ratio > f["max_price_ratio"] and not problem_title:        # a named problem is worth a lowball at any ask
         return CardScore(False, f"priced like a runner ({ratio:.0%} of value)", ratio, profit, fixed_value)
     # Best case: the cheapest failure this model can have, and the seller takes a deep lowball. If even that
     # can't clear the minimum profit, reading the listing is a wasted page view.
@@ -66,10 +66,17 @@ def score_card(*, title: str, price: int | None, road_miles: float | None,
 
 
 def priority(*, problem_title: bool, problem_search: bool, ratio: float | None, profit: int | None,
-             cheap_ratio: float) -> tuple:
-    """Sort key for opening cards, best first. Titles that name a problem beat cards a problem-keyword search
-    surfaced, which beat merely cheap cards; a cheap running truck is the most common wasted read."""
-    tier = 3 if problem_title else 2 if problem_search else 1 if (ratio or 1) <= cheap_ratio else 0
-    if tier >= 2:
-        return (tier, profit or 0)
-    return (tier, -(ratio or 1))
+             cheap_ratio: float, preferred: bool = False) -> tuple:
+    """Sort key for opening cards, best first:
+    3  the title names a problem (by profit at asking),
+    2  the user's preferred vehicles (the ones they make offers on), problem-search hits first, cheapest first,
+    1  surfaced by a problem-keyword search (fuzzy: any Sierra can match "sierra transmission") or cheap,
+    0  the rest; a cheap running truck is the most common wasted read."""
+    r = ratio or 1
+    if problem_title:
+        return (3, int(problem_search), profit or 0)
+    if preferred:
+        return (2, int(problem_search), -r)
+    if problem_search or r <= cheap_ratio:
+        return (1, int(problem_search), -r)
+    return (0, 0, -r)

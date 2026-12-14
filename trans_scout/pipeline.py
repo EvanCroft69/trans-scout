@@ -11,7 +11,7 @@ from trans_scout.analysis import fitment as fit
 from trans_scout.analysis import reader
 from trans_scout.analysis.llm import LLMError
 from trans_scout.models import Analysis, Fitment, Listing, Source, Valuation, Verdict
-from trans_scout.pricing.market_value import comp_group, estimate_fixed_value
+from trans_scout.pricing.market_value import comp_group, estimate_fixed_value, trim_factor
 from trans_scout.pricing.valuation import road_miles, valuate
 from trans_scout.storage import db
 
@@ -36,15 +36,22 @@ class MarketValues:
     def __init__(self, conn: sqlite3.Connection, cfg: Mapping[str, Any]):
         self.cfg = cfg
         self.rows = []
-        for r in db.market_comp_rows(conn, days=cfg["market_value"]["days"]):
+        mv = cfg["market_value"]
+        for r in db.market_comp_rows(conn, days=mv["days"]):
             model = r["model"] or fit.normalize_model(r["title"])
+            # Gone after being seen on more than one day, within the window: most likely sold.
+            sold = not r["active"] and 1 <= (r["days_seen"] or 0) <= mv["sold_window_days"]
             self.rows.append({"group": comp_group(model), "year": r["year"], "mileage": r["mileage"],
-                              "price": r["price"]})
+                              "price": r["price"], "sold": sold})
 
-    def fixed_value(self, title: str, year: int | None, mileage: int | None) -> tuple[int | None, int]:
-        """(value, comps). Falls back to the platform baseline when the market is thin."""
+    def fixed_value(self, title: str, year: int | None, mileage: int | None, *, cab: str | None = None,
+                    drive: str | None = None) -> tuple[int | None, int]:
+        """(value, comps), adjusted for trim/cab/drive. Falls back to the platform baseline when the market
+        is thin."""
         model = fit.normalize_model(title)
         value, n = estimate_fixed_value(self.rows, model, year, mileage, self.cfg)
+        if value is not None:
+            value = round(value * trim_factor(title, model, cab, drive, self.cfg)[0])
         if value is None:
             f = fit.table().lookup(model, year, None)
             if f is not None:
@@ -108,7 +115,8 @@ def evaluate(conn: sqlite3.Connection, row: sqlite3.Row, cfg: Mapping[str, Any],
     valuation = None
     if analysis.trans_failure in FAILED or analysis.afm_failure in FAILED:
         values = values or MarketValues(conn, cfg)
-        base, n = values.fixed_value(listing.title, listing.year, listing.mileage)
+        base, n = values.fixed_value(listing.title, listing.year, listing.mileage,
+                                     cab=analysis.cab, drive=analysis.drive)
         base = base or cfg["valuation"]["baseline_fast_sale"].get(fitment.platform, 5000)
         fast_sale, n = fast_sale_value(base, n, analysis, cfg)
         valuation = valuate(fast_sale, fitment, analysis, road_miles=miles, comps_used=n, cfg=cfg)

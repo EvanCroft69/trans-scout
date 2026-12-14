@@ -20,7 +20,7 @@ def test_cheap_truck_is_opened_with_profit():
     (dict(price=1), "placeholder"), (dict(price=123), "placeholder"), (dict(price=1234), "placeholder"),
     (dict(price=1111), "placeholder"), (dict(title="2019 Silverado $2.500 de Down payment"), "not a vehicle"),
     (dict(title="WANTED 2010 silverado"), "not a vehicle"), (dict(title="2008 tahoe parting out"), "not a vehicle"),
-    (dict(miles=450), "cap"), (dict(value=None), "no market value"), (dict(price=5000), "runner"),
+    (dict(miles=450), "cap"), (dict(value=None), "no market value"), (dict(price=7500), "runner"),
 ])
 def test_rejects(kw, reason):
     r = s(**kw)
@@ -74,3 +74,23 @@ def test_priority_tiers():
     cheaper = priority(problem_title=False, problem_search=False, ratio=0.1, profit=100, cheap_ratio=0.35)
     plain = priority(problem_title=False, problem_search=False, ratio=0.5, profit=9000, cheap_ratio=0.35)
     assert title > search > cheaper > cheap > plain
+
+
+def test_problem_title_opened_at_any_ask():
+    r = score_card(title="2012 GMC Yukon XL SLT 4WD Mechanic's Special", price=7500, road_miles=50,
+                   fixed_value=12000, cfg=CFG, problem_title=True)
+    assert r.ok                                     # 62% of value, still worth a lowball
+
+
+def test_preferred_suvs_read_before_plain_cards():
+    from trans_scout.collect import is_preferred
+    from trans_scout.pricing.deal_filter import priority
+    f = CFG["deal_filter"]
+    assert is_preferred("2009 Chevrolet tahoe LTZ Sport Utility 4D", 2009, f)
+    assert is_preferred("2011 GMC yukon xl 1500 Denali", 2011, f)
+    assert not is_preferred("2009 Chevrolet silverado 1500", 2009, f)
+    assert not is_preferred("2003 Chevrolet tahoe", 2003, f)
+    pref = priority(problem_title=False, problem_search=False, ratio=0.8, profit=500, cheap_ratio=0.35, preferred=True)
+    plain = priority(problem_title=False, problem_search=False, ratio=0.5, profit=900, cheap_ratio=0.35)
+    named = priority(problem_title=True, problem_search=False, ratio=0.9, profit=0, cheap_ratio=0.35)
+    assert named > pref > plain

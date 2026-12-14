@@ -20,6 +20,7 @@ from trans_scout.analysis import fitment as fit
 from trans_scout.collectors.base import BotCheck, browser, first_page
 from trans_scout.collectors.facebook import is_candidate
 from trans_scout.models import Listing
+from trans_scout.pricing.market_value import comp_group
 from trans_scout.pricing.deal_filter import PROBLEM_WORDS, priority, score_card
 from trans_scout.storage import db
 
@@ -27,11 +28,18 @@ log = logging.getLogger(__name__)
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def is_preferred(title: str, year: int | None, f: Mapping[str, Any]) -> bool:
+    """The vehicles the user picks to make offers on (deal_filter.preferred_*)."""
+    lo, hi = f["preferred_years"]
+    return bool(year and lo <= year <= hi and comp_group(fit.normalize_model(title)) in f["preferred_groups"])
+
+
 def _collector(name: str, cfg: Mapping[str, Any]) -> Any:
     if name == "facebook":
         from trans_scout.collectors.facebook import FacebookCollector
         s = cfg["facebook_safety"]
-        return FacebookCollector(tuple(s["search_pause"]), tuple(s["read_pause"]), s["empty_streak"])
+        return FacebookCollector(tuple(s["search_pause"]), tuple(s["read_pause"]), s["empty_streak"],
+                                 s.get("max_scrolls_per_scan", 400))
     if name == "ksl":
         raise ValueError("KSL is parked (it blocks automated browsers); see PLAN.md")
     raise ValueError(f"unknown collector {name!r}")
@@ -84,7 +92,8 @@ def plan_reads(name: str, run_id: int, cards: list[Listing], cfg: Mapping[str, A
             sc = score_card(title=card.title, price=card.price, road_miles=miles, fixed_value=value, cfg=cfg,
                             year=card.year, reposts=reposts[key(card)],
                             scope=fit.card_in_scope(card.title, card.year),
-                            cheapest_repair=fit.cheapest_repair(card.title, card.year, cfg["repair"]))
+                            cheapest_repair=fit.cheapest_repair(card.title, card.year, cfg["repair"]),
+                            problem_title=bool(PROBLEM_WORDS.search(card.title)))
             if already_read:
                 decision, reason = "skip", "already read at this price"
             else:
@@ -98,7 +107,8 @@ def plan_reads(name: str, run_id: int, cards: list[Listing], cfg: Mapping[str, A
             if decision == "open":
                 pri = priority(problem_title=bool(PROBLEM_WORDS.search(card.title)),
                                problem_search=card.source_id in problem_ids, ratio=sc.ratio,
-                               profit=sc.profit_at_ask, cheap_ratio=f["cheap_ratio"])
+                               profit=sc.profit_at_ask, cheap_ratio=f["cheap_ratio"],
+                               preferred=is_preferred(card.title, card.year, f))
                 if pri[0] == 0 and (sc.ratio or 1) > f["max_ratio_no_signal"]:
                     continue                                    # priced near a runner, nothing says it's broken
                 scored.append((pri, cid, card))
