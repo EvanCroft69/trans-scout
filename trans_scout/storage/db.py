@@ -124,6 +124,23 @@ _MIGRATIONS = [
     CREATE INDEX card_log_listing ON card_log(listing_id);
     CREATE INDEX read_log_listing ON read_log(listing_id);
     """,
+    # v6: Copart (view + watchlist only)
+    """
+    CREATE TABLE copart_lots (
+        lot INTEGER PRIMARY KEY,
+        data TEXT NOT NULL,
+        first_seen TEXT NOT NULL, last_seen TEXT NOT NULL, active INTEGER NOT NULL DEFAULT 1,
+        road_miles REAL, in_scope INTEGER, fitment TEXT,
+        watch INTEGER NOT NULL DEFAULT 0, reason TEXT, signal TEXT,
+        fast_sale INTEGER, repair INTEGER, transport INTEGER, max_bid INTEGER, profit_at_current INTEGER,
+        watchlisted_at TEXT, watch_error TEXT
+    );
+    CREATE TABLE copart_log (
+        run_id INTEGER NOT NULL REFERENCES scan_runs(id), lot INTEGER NOT NULL,
+        current_bid INTEGER, sale_status TEXT, watch INTEGER NOT NULL, reason TEXT, max_bid INTEGER,
+        PRIMARY KEY (run_id, lot)
+    );
+    """,
 ]
 
 
@@ -452,3 +469,44 @@ def log_read(conn: sqlite3.Connection, run_id: int, listing_id: int) -> None:
          a.get("afm_failure"), int(r["analysis_version"] == "skipped" or bool(a.get("is_parts"))),
          int(bool(a.get("already_fixed"))), a.get("grade"), r["is_target"], v.get("fast_sale"),
          v.get("target"), v.get("walk_away"), (a.get("summary") or "")[:300]))
+
+
+# ---------------- copart ----------------
+def upsert_copart(conn: sqlite3.Connection, run_id: int, lot: Any, miles: float | None, in_scope: bool,
+                  fitment: dict | None, d: Any) -> None:
+    ts = now()
+    conn.execute(
+        """INSERT INTO copart_lots (lot, data, first_seen, last_seen, active, road_miles, in_scope, fitment, watch,
+               reason, signal, fast_sale, repair, transport, max_bid, profit_at_current)
+           VALUES (?,?,?,?,1,?,?,?,?,?,?,?,?,?,?,?)
+           ON CONFLICT(lot) DO UPDATE SET data=excluded.data, last_seen=excluded.last_seen, active=1,
+               road_miles=excluded.road_miles, in_scope=excluded.in_scope, fitment=excluded.fitment,
+               watch=excluded.watch, reason=excluded.reason, signal=excluded.signal, fast_sale=excluded.fast_sale,
+               repair=excluded.repair, transport=excluded.transport, max_bid=excluded.max_bid,
+               profit_at_current=excluded.profit_at_current""",
+        (lot.lot, json.dumps(lot.__dict__), ts, ts, miles, int(in_scope), json.dumps(fitment) if fitment else None,
+         int(d.watch), d.reason, d.signal, d.fast_sale, d.repair, d.transport, d.max_bid, d.profit_at_current))
+    conn.execute("INSERT OR REPLACE INTO copart_log VALUES (?,?,?,?,?,?,?)",
+                 (run_id, lot.lot, lot.current_bid, lot.sale_status, int(d.watch), d.reason, d.max_bid))
+
+
+def expire_copart(conn: sqlite3.Connection, seen: list[int]) -> None:
+    if seen:
+        conn.execute(f"UPDATE copart_lots SET active=0 WHERE lot NOT IN ({','.join('?' * len(seen))})", seen)
+
+
+def copart_to_watchlist(conn: sqlite3.Connection) -> list[sqlite3.Row]:
+    return conn.execute("SELECT * FROM copart_lots WHERE active=1 AND watch=1 AND watchlisted_at IS NULL").fetchall()
+
+
+def mark_watchlisted(conn: sqlite3.Connection, lot: int, error: str | None = None) -> None:
+    if error:
+        conn.execute("UPDATE copart_lots SET watch_error=? WHERE lot=?", (error[:300], lot))
+    else:
+        conn.execute("UPDATE copart_lots SET watchlisted_at=?, watch_error=NULL WHERE lot=?", (now(), lot))
+
+
+def copart_lots(conn: sqlite3.Connection, show: str = "watch") -> list[sqlite3.Row]:
+    where = {"watch": "active=1 AND watch=1", "scope": "active=1 AND in_scope=1", "all": "active=1"}[show]
+    return conn.execute(f"SELECT * FROM copart_lots WHERE {where} ORDER BY watch DESC, "
+                        "json_extract(data, '$.auction_ms') IS NULL, json_extract(data, '$.auction_ms')").fetchall()

@@ -44,6 +44,9 @@ min_price = 400             # $1, $100, $123 placeholders are not real prices
 max_road_miles = 400        # ABSOLUTE cap
 assumed_repair = 1500       # worst case before the AI has read the listing
 max_reads_per_scan = 10     # listings opened per scan, best profit-at-asking-price first
+scam_ratio = 0.15           # newer trucks (scam_min_year+) asking under 15% of value are almost always scams
+scam_min_year = 2012        #   or down-payment ads ("2018 Suburban LTZ $1,000")
+problem_words_first = true  # titles saying "needs transmission", "mechanic special"... are opened first
 
 [valuation]
 comp_percentile = 10        # fast_sale = this percentile of private-party running comps
@@ -89,6 +92,20 @@ facebook_min = 45           # (superseded by [facebook_safety])
 facebook_max = 75
 facebook_hours = [7, 22]
 copart_per_day = 4
+
+[copart]                    # VIEW + WATCHLIST ONLY. The bot never bids, buys or messages on Copart.
+scans_per_day = 4
+hours = [7, 21]
+unknown_mech_extra = 1000   # Copart rarely says what failed: extra contingency on top of the repair cost
+condition_grade = "C"       # auction trucks: assume a rough-ish grade for resale
+skip_title_groups = ["NON-REPAIRABLE"]
+skip_damage = ["ROLLOVER", "BURN", "WATER/FLOOD", "FRAME DAMAGE", "ALL OVER", "STRIPPED", "BIOHAZARD/CHEMICAL"]
+# Copart buyer costs by winning bid (estimates; tune from real invoices): [max_bid, buyer_fee, virtual_bid_fee]
+fee_tiers = [[500, 200, 50], [1000, 400, 65], [1500, 475, 85], [2000, 550, 95], [3000, 650, 110],
+             [4000, 750, 110], [6000, 850, 125], [8000, 950, 145], [1000000, 1150, 160]]
+fixed_fees = 110            # gate fee + environmental fee
+min_bid_close = 0.90        # a Minimum Bid lot counts only if reserve is met (Copart hides the reserve amount)
+
 
 [facebook_safety]           # account protection. These limits beat every other cadence setting.
 max_scans_per_day = 6       # full scans per day

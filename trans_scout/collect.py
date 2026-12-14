@@ -8,7 +8,9 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import re
 import subprocess
+from collections import Counter
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any, Mapping
@@ -18,7 +20,7 @@ from trans_scout.analysis import fitment as fit
 from trans_scout.collectors.base import BotCheck, browser, first_page
 from trans_scout.collectors.facebook import is_candidate
 from trans_scout.models import Listing
-from trans_scout.pricing.deal_filter import score_card
+from trans_scout.pricing.deal_filter import PROBLEM_WORDS, score_card
 from trans_scout.storage import db
 
 log = logging.getLogger(__name__)
@@ -67,7 +69,9 @@ def plan_reads(name: str, run_id: int, cards: list[Listing], cfg: Mapping[str, A
     conn = db.connect()
     try:
         values = pipeline.MarketValues(conn, cfg)
-        scored: list[tuple[int, int, Listing]] = []           # (profit_at_ask, card_log id, card)
+        key = lambda c: (re.sub(r"\W+", " ", c.title.lower()).strip(), c.price)  # noqa: E731
+        reposts = Counter(key(c) for c in cards)
+        scored: list[tuple[tuple, int, Listing]] = []           # (profit_at_ask, card_log id, card)
         reasons: dict[str, int] = {}
         for card in cards:
             already_read = db.known_price(conn, name, card.source_id) == card.price
@@ -75,20 +79,22 @@ def plan_reads(name: str, run_id: int, cards: list[Listing], cfg: Mapping[str, A
             row = db.get_listing(conn, lid)
             miles = pipeline.miles_for(row, cfg)
             value, comps = values.fixed_value(card.title, card.year, card.mileage)
-            sc = score_card(title=card.title, price=card.price, road_miles=miles, fixed_value=value, cfg=cfg)
+            sc = score_card(title=card.title, price=card.price, road_miles=miles, fixed_value=value, cfg=cfg,
+                            year=card.year, reposts=reposts[key(card)])
             if already_read:
                 decision, reason = "skip", "already read at this price"
             else:
                 decision, reason = ("open" if sc.ok else "skip"), sc.reason
-            key = reason.split(" (")[0]
-            reasons[key] = reasons.get(key, 0) + 1
+            bucket = reason.split(" (")[0]
+            reasons[bucket] = reasons.get(bucket, 0) + 1
             cid = db.log_card(conn, run_id, lid, price=card.price, year=card.year,
                               model=fit.normalize_model(card.title), fixed_value=value, comps=comps,
                               ratio=sc.ratio, profit_at_ask=sc.profit_at_ask, road_miles=miles,
                               decision=decision, reason=reason)
             if decision == "open":
-                scored.append((sc.profit_at_ask or 0, cid, card))
-        scored.sort(key=lambda x: -x[0])
+                problem = bool(cfg["deal_filter"]["problem_words_first"] and PROBLEM_WORDS.search(card.title))
+                scored.append(((problem, sc.profit_at_ask or 0), cid, card))
+        scored.sort(key=lambda x: x[0], reverse=True)       # problem words in the title first, then profit
         budget = cfg["deal_filter"]["max_reads_per_scan"]
         if max_reads is not None and max_reads < budget:
             log.warning("%s: daily page budget leaves %d reads", name, max_reads)
@@ -97,7 +103,8 @@ def plan_reads(name: str, run_id: int, cards: list[Listing], cfg: Mapping[str, A
         for rank, (profit, cid, card) in enumerate(scored[:budget], 1):
             db.mark_picked(conn, cid, rank)
             picked.append(card)
-            log.info("open #%d: %s $%s (~$%s profit at ask)", rank, card.title, card.price, profit)
+            log.info("open #%d: %s $%s (~$%s profit at ask%s)", rank, card.title, card.price, profit[1],
+                     ", problem words" if profit[0] else "")
         conn.commit()
         return picked, {"cards": len(cards), "decisions": reasons, "worth_opening": len(scored),
                         "opened": len(picked)}

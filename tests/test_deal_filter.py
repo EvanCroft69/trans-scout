@@ -30,3 +30,20 @@ def test_rejects(kw, reason):
 def test_unknown_distance_priced_at_cap():
     near, unknown = s(miles=0), s(miles=None)
     assert unknown.profit_at_ask < near.profit_at_ask
+
+
+def test_scams_skipped():
+    r = score_card(title="2018 Chevrolet Suburban LTZ", price=1000, road_miles=50, fixed_value=15000, cfg=CFG, year=2018)
+    assert not r.ok and "scam" in r.reason
+    old = score_card(title="2001 Chevrolet Tahoe", price=500, road_miles=50, fixed_value=4000, cfg=CFG, year=2001)
+    assert old.ok                                   # cheap old trucks are real
+    dup = score_card(title="2015 Chevrolet tahoe LT", price=2520, road_miles=50, fixed_value=13000, cfg=CFG,
+                     year=2015, reposts=3)
+    assert not dup.ok and "posted 3x" in dup.reason
+
+
+def test_problem_words():
+    from trans_scout.pricing.deal_filter import PROBLEM_WORDS
+    assert PROBLEM_WORDS.search("2008 Tahoe needs transmission")
+    assert PROBLEM_WORDS.search("Silverado mechanics special as-is")
+    assert not PROBLEM_WORDS.search("2012 Silverado LTZ crew cab")

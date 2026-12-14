@@ -6,6 +6,7 @@ listings turn out to be failed vehicles (pick precision), and whether the record
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
 from typing import Any
 
@@ -81,8 +82,11 @@ def report(conn: sqlite3.Connection, last: int = 10) -> dict[str, Any]:
             FROM search_log s WHERE s.run_id IN ({q})
             GROUP BY s.kind, s.target, s.min_year, s.max_year, s.max_price ORDER BY s.kind, s.target, s.min_year""",
         runs + runs + runs)]
-    out["decisions"] = {r[0]: r[1] for r in conn.execute(
-        f"SELECT reason, count(*) FROM card_log WHERE run_id IN ({q}) GROUP BY reason ORDER BY 2 DESC", runs)}
+    buckets: dict[str, int] = {}
+    for reason, n in conn.execute(f"SELECT reason, count(*) FROM card_log WHERE run_id IN ({q}) GROUP BY reason", runs):
+        b = re.sub(r"\d+", "N", reason.split(" (")[0])
+        buckets[b] = buckets.get(b, 0) + n
+    out["decisions"] = dict(sorted(buckets.items(), key=lambda kv: -kv[1]))
     reads = conn.execute(
         f"""SELECT count(*) n, sum(ok) ok, sum(is_parts) parts, sum(general_category) general,
                    sum(trans_failure IN ('yes','maybe') OR afm_failure IN ('yes','maybe')) failed,

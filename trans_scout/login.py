@@ -8,6 +8,7 @@ from trans_scout.collectors.base import browser, first_page
 START = {
     "ksl": "https://cars.ksl.com/",
     "facebook": "https://www.facebook.com/marketplace/",
+    "copart": "https://www.copart.com/login/",
 }
 
 
