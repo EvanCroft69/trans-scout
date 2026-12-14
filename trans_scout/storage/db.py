@@ -406,10 +406,17 @@ def recent_scans(conn: sqlite3.Connection, limit: int = 30) -> list[sqlite3.Row]
 
 
 def market_comp_rows(conn: sqlite3.Connection, source: str | None = None, days: int = 60) -> list[sqlite3.Row]:
-    """Every priced listing seen recently: the raw material for realistic market values."""
+    """Priced listings that represent the running-truck market. Cheapest-first deal searches would bias this
+    low (they are mostly broken trucks), so once market searches have been recorded only listings seen in a
+    'market' search count. Listings the AI found failed are excluded either way."""
     q = ("SELECT title, model, year, mileage, price FROM listings WHERE price > 0 "
-         "AND datetime(last_seen) > datetime('now', ?)")
+         "AND datetime(last_seen) > datetime('now', ?) "
+         "AND coalesce(json_extract(analysis, '$.trans_failure'), 'no') NOT IN ('yes', 'maybe') "
+         "AND coalesce(json_extract(analysis, '$.afm_failure'), 'no') NOT IN ('yes', 'maybe')")
     args: list[Any] = [f"-{days} days"]
+    if conn.execute("SELECT 1 FROM search_log WHERE kind='market' LIMIT 1").fetchone():
+        q += (" AND (source != 'facebook' OR source_id IN (SELECT h.source_id FROM search_hits h "
+              "JOIN search_log s ON s.id = h.search_id WHERE s.kind = 'market'))")
     if source:
         q += " AND source=?"
         args.append(source)

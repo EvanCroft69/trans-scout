@@ -59,3 +59,26 @@ def test_checks_flag_missing_data(env):
         problems = report.checks(conn, run)
     assert any("errored" in p for p in problems)
     assert any("card decisions" in p for p in problems)
+
+
+def test_comps_ignore_deal_search_listings(env):
+    with db.session() as conn:
+        run = db.start_run(conn, "facebook", None, "{}")
+        for sid, price, kind in (("m1", 12000, "market"), ("m2", 13000, "market"), ("d1", 1500, "deal")):
+            db.upsert_listing(conn, card(sid, "2012 GMC Yukon SLT", price, 2012))
+            db.log_search(conn, run, search(kind=kind), [(sid, price, True)], 1.0, None)
+        prices = sorted(r["price"] for r in db.market_comp_rows(conn))
+    assert prices == [12000, 13000]
+
+
+def test_every_new_lead_is_pushed(env, monkeypatch):
+    from trans_scout import scheduler
+    sent = []
+    monkeypatch.setattr(scheduler, "push", lambda title, body, cfg, **kw: sent.append((title, kw)) or True)
+    with db.session() as conn:
+        lid, _ = db.upsert_listing(conn, card("t1", "2012 GMC Yukon SLT", 2800, 2012))
+        conn.execute("UPDATE listings SET is_target=1, valuation=? WHERE id=?", (
+            '{"fast_sale": 9000, "repair": 1500, "transport": 34, "selling": 150, "min_profit": 2700,'
+            ' "walk_away": 4616, "target": 2000, "opening": 1400}', lid))
+    assert scheduler.notify_new_leads(CFG) == 1 and "Lead" in sent[0][0]
+    assert scheduler.notify_new_leads(CFG) == 0          # only once

@@ -22,20 +22,21 @@ def is_hot(row: Any) -> bool:
 
 
 def notify_new_leads(cfg: Mapping[str, Any]) -> int:
+    """Push every new lead (a price change makes it new again). Hot = profitable even at the asking price."""
     sent = 0
     with db.session() as conn:
         for row in db.unnotified_targets(conn):
             v = json.loads(row["valuation"] or "{}")
             hot = is_hot(row)
-            if hot:
-                ok = push(f"Hot lead: {row['title']}",
-                          f"Asking ${row['price']:,} · open ${v.get('opening', 0):,} · {row['location'] or ''}",
-                          cfg, path=f"/listing/{row['id']}", priority="high")
-                if not ok:
-                    continue      # retry next run
-                sent += 1
-            # Not hot: marked so it is not re-checked; a price change clears the mark (db.upsert_listing).
+            failure = "transmission/AFM"
+            ok = push(f"{'HOT ' if hot else ''}Lead: {row['title']}",
+                      f"Asking ${row['price']:,} · offer ${v.get('opening', 0):,} → target ${v.get('target', 0):,} "
+                      f"· walk away ${v.get('walk_away', 0):,} · {row['location'] or ''} ({failure})",
+                      cfg, path=f"/listing/{row['id']}", priority="high" if hot else "default")
+            if not ok:
+                continue      # push failed: retry next scan
             db.mark_notified(conn, row["id"])
+            sent += 1
     return sent
 
 
@@ -74,7 +75,6 @@ async def run_forever(cfg: Mapping[str, Any]) -> None:
                     cfg, priority="high")
                 due = datetime.now() + wait
                 continue
-            await asyncio.to_thread(notify_new_leads, cfg)
         except Exception:  # keep the loop alive; the next scan retries
             log.exception("facebook scan failed")
         due = safety.next_scan_at(datetime.now(), cfg)

@@ -131,6 +131,11 @@ def plan_searches_done(conn, run_id: int) -> list:
     return conn.execute("SELECT id FROM search_log WHERE run_id=?", (run_id,)).fetchall()
 
 
+def _notify(cfg: Mapping[str, Any]) -> int:
+    from trans_scout.scheduler import notify_new_leads
+    return notify_new_leads(cfg)
+
+
 def _finish(run_id: int, name: str, status: str, stats: dict) -> None:
     with db.session() as conn:
         db.finish_run(conn, run_id, status, stats)
@@ -163,6 +168,7 @@ async def run_collector(name: str, cfg: Mapping[str, Any], *, read: bool = True,
             stats.update(plan)
             details = await collector.read(page, picked) if read else []
         stats.update(await asyncio.to_thread(store_and_analyze, name, run_id, details, cfg))
+        stats["pushed"] = await asyncio.to_thread(_notify, cfg)
         await asyncio.to_thread(_finish, run_id, name, "ok", stats)
     except BotCheck as exc:
         log.warning("%s: %s", name, exc)

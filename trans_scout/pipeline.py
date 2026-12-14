@@ -140,3 +140,25 @@ def run(conn: sqlite3.Connection, cfg: Mapping[str, Any], limit: int = 50) -> di
             log.exception("evaluate failed for listing %s", row["id"])
         conn.commit()
     return stats
+
+
+def stored_analysis(row: Any) -> Analysis:
+    a = json.loads(row["analysis"] or "{}")
+    fields = {k: v for k, v in a.items() if k in Analysis.__dataclass_fields__}
+    fields["trans_failure"] = Verdict(fields.get("trans_failure", "no"))
+    fields["afm_failure"] = Verdict(fields.get("afm_failure", "no"))
+    fields["symptoms"] = tuple(fields.get("symptoms") or ())
+    return Analysis(**fields)
+
+
+def revalue(conn: sqlite3.Connection, cfg: Mapping[str, Any]) -> int:
+    """Re-price every analyzed failed listing with the current market values (no AI calls). Returns leads."""
+    values, leads = MarketValues(conn, cfg), 0
+    rows = conn.execute("SELECT * FROM listings WHERE active=1 AND analysis_version NOT IN ('skipped') "
+                        "AND (json_extract(analysis,'$.trans_failure') IN ('yes','maybe') "
+                        "OR json_extract(analysis,'$.afm_failure') IN ('yes','maybe'))").fetchall()
+    for row in rows:
+        stored = stored_analysis(row)
+        leads += evaluate(conn, row, cfg, analyze=lambda listing, c, a=stored: (a, False), values=values)
+        conn.commit()
+    return leads
