@@ -22,6 +22,34 @@ def is_hot(row: Any) -> bool:
     return v["fast_sale"] - v["repair"] - v["transport"] - v["selling"] - row["price"] >= v["min_profit"]
 
 
+def notify_copart(cfg: Mapping[str, Any]) -> int:
+    """One push per newly qualifying Copart lot, with its lot number."""
+    from trans_scout.copart_scan import lot_row
+    sent = 0
+    with db.session() as conn:
+        for row in db.copart_unnotified(conn):
+            r = lot_row(row)
+            name = f"{r['year']} {r['make'].title()} {r['model'].title()} {r['trim']}".strip()
+            if push(f"Copart lot {r['lot']}", f"{name}, {r['yard'].title()}. {r['signal']}. "
+                    f"Bid up to ${r['max_bid']:,}", cfg, path="/copart"):
+                db.mark_copart_notified(conn, r["lot"])
+                sent += 1
+    return sent
+
+
+def copart_next(now: datetime, cfg: Mapping[str, Any]) -> datetime:
+    """Copart checks spread evenly over its hours (scans_per_day between hours[0] and hours[1])."""
+    c = cfg["copart"]
+    lo, hi = c["hours"]
+    step = timedelta(hours=(hi - lo) / max(1, c["scans_per_day"]))
+    nxt = now + step
+    if nxt.hour >= hi or nxt.date() != now.date():
+        nxt = (now + timedelta(days=1)).replace(hour=lo, minute=15, second=0, microsecond=0)
+    elif nxt.hour < lo:
+        nxt = nxt.replace(hour=lo, minute=15, second=0, microsecond=0)
+    return nxt
+
+
 def notify_new_leads(cfg: Mapping[str, Any]) -> int:
     """Push every new lead (a price change makes it new again). Hot = profitable even at the asking price."""
     sent = 0
@@ -50,8 +78,20 @@ async def run_forever(cfg: Mapping[str, Any]) -> None:
     due = now + timedelta(minutes=5) if safety.in_hours(now, cfg) else safety.next_morning(now, cfg)
     msg_due = now + timedelta(minutes=2)
     scan_delayed = 0.0                                   # minutes this scan has waited for a live conversation
+    copart_due = now + timedelta(minutes=1)
     while True:
         now = datetime.now()
+        if copart_due <= now:
+            lo, hi = cfg["copart"]["hours"]
+            if lo <= now.hour < hi:
+                try:
+                    from trans_scout.copart_scan import run_copart
+                    log.info("run copart: %s", await run_copart(cfg))
+                    notify_copart(cfg)
+                except Exception:  # keep the loop alive
+                    log.exception("copart scan failed")
+            copart_due = copart_next(datetime.now(), cfg)
+            continue
         hot = messaging.is_hot(cfg, now)
         if hot and msg_due > messaging.next_check(now, cfg, hot=True):
             msg_due = messaging.next_check(now, cfg, hot=True)   # a seller just replied: answer within minutes

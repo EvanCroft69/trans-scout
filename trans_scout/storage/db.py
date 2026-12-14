@@ -550,15 +550,13 @@ def expire_copart(conn: sqlite3.Connection, seen: list[int]) -> None:
         conn.execute(f"UPDATE copart_lots SET active=0 WHERE lot NOT IN ({','.join('?' * len(seen))})", seen)
 
 
-def copart_to_watchlist(conn: sqlite3.Connection) -> list[sqlite3.Row]:
+def copart_unnotified(conn: sqlite3.Connection) -> list[sqlite3.Row]:
+    """Qualifying lots not pushed to the phone yet (watchlisted_at is reused as 'notified at')."""
     return conn.execute("SELECT * FROM copart_lots WHERE active=1 AND watch=1 AND watchlisted_at IS NULL").fetchall()
 
 
-def mark_watchlisted(conn: sqlite3.Connection, lot: int, error: str | None = None) -> None:
-    if error:
-        conn.execute("UPDATE copart_lots SET watch_error=? WHERE lot=?", (error[:300], lot))
-    else:
-        conn.execute("UPDATE copart_lots SET watchlisted_at=?, watch_error=NULL WHERE lot=?", (now(), lot))
+def mark_copart_notified(conn: sqlite3.Connection, lot: int) -> None:
+    conn.execute("UPDATE copart_lots SET watchlisted_at=? WHERE lot=?", (now(), lot))
 
 
 def copart_lots(conn: sqlite3.Connection, show: str = "watch") -> list[sqlite3.Row]:

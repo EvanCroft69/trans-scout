@@ -10,7 +10,8 @@ negotiates lowball offers on FB/KSL, and shows everything in a phone web app (PW
 ## Hard rules
 - **Runs fully locally.** Runtime AI is Ollama on this PC's GPU. Never add calls to the Claude/Anthropic API
   or any cloud LLM at runtime.
-- **Copart is view-only.** Never write code that bids, buys or messages on Copart.
+- **Copart is view-only and logged out.** Never write code that logs in, bids, buys, watchlists or messages on
+  Copart. Qualifying lots are listed in the app by lot number; the user decides.
 - **Messaging limits:** at most 2 counters per conversation, never offer above walk_away, one conversation per
   listing and per seller, messages only 8am-9pm, daily caps from settings.toml. Respect `approve_mode`.
 - **Above target:** ask the user (push with buttons). **On accept:** stop and hand off. Never arrange pickup.

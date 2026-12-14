@@ -19,17 +19,18 @@ C = "https://www.copart.com"
     ("PUT", f"{C}/data/lots/prelimBid"), ("POST", f"{C}/data/counterOffer"), ("POST", f"{C}/anything/else"),
     ("POST", f"{C}/data/lots/watchList/bid"), ("GET", f"{C}/placeBid?lot=1"), ("GET", f"{C}/payment"),
     ("POST", "https://mmember.copart.com/lots/bid"), ("DELETE", f"{C}/data/lots/purchase"),
+    ("POST", f"{C}/data/lots/watchList"), ("POST", f"{C}/processLogin"), ("GET", f"{C}/login"),
 ])
 def test_money_requests_blocked(method, url):
     assert is_forbidden(url, method)
 
 
 @pytest.mark.parametrize("method, url", [
-    ("POST", f"{C}/public/lots/search-results"), ("POST", f"{C}/data/lots/watchList"),
+    ("POST", f"{C}/public/lots/search-results"),
     ("GET", f"{C}/lot/43562485"), ("GET", f"{C}/lotSearchResults?free=true"),
     ("GET", "https://cs.copart.com/v1/AUTH_svc.pdoc00001/lpp/x_thb.jpg"), ("POST", "https://example.com/x"),
 ])
-def test_search_watchlist_and_reads_allowed(method, url):
+def test_public_search_and_reads_allowed(method, url):
     assert not is_forbidden(url, method)
 
 
@@ -109,3 +110,12 @@ def test_out_of_scope_and_distance():
 def test_salvage_lowers_value():
     clean, salvage = ev(lot(title_group="CLEAN TITLE")), ev(lot(title_group="SALVAGE TITLE"))
     assert salvage.fast_sale < clean.fast_sale and salvage.max_bid < clean.max_bid
+
+
+def test_copart_checks_spread_over_its_hours():
+    from datetime import datetime
+    from trans_scout.scheduler import copart_next
+    cfg = {"copart": {"hours": [7, 21], "scans_per_day": 4}}
+    assert copart_next(datetime(2026, 12, 14, 8, 0), cfg) == datetime(2026, 12, 14, 11, 30)
+    assert copart_next(datetime(2026, 12, 14, 19, 0), cfg) == datetime(2026, 12, 15, 7, 15)
+    assert copart_next(datetime(2026, 12, 14, 2, 0), cfg) == datetime(2026, 12, 14, 7, 15)

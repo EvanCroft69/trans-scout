@@ -1,6 +1,7 @@
 """Command line: python -m trans_scout <command>
 
   collect facebook [--cards-only]   one scan (whole-market search, read the best deals, analyze)
+  collect copart         one Copart scan (public search, logged out, view only)
   analyze                analyze stored listings that haven't been read yet
   login ksl|facebook     open the bot's browser so you can log in / clear a bot check
   revalue                re-price analyzed leads with current market values (no AI)
@@ -25,7 +26,10 @@ def main(argv: list[str]) -> int:
         return 1
     cmd, args = argv[0], argv[1:]
     cfg = settings()
-    if cmd == "collect" and args:
+    if cmd == "collect" and args[:1] == ["copart"]:
+        from trans_scout.copart_scan import run_copart
+        print(json.dumps(asyncio.run(run_copart(cfg))))
+    elif cmd == "collect" and args:
         from trans_scout.collect import run_collector
         print(json.dumps(asyncio.run(run_collector(args[0], cfg, read="--cards-only" not in args))))
     elif cmd == "analyze":

@@ -1,8 +1,8 @@
-"""Copart: VIEW + WATCHLIST ONLY.
+"""Copart: VIEW ONLY, logged out.
 
-Hard rule: this bot never bids, buys, or pays on Copart. `install_no_bid_guard` blocks, at the network level,
-every request in the bot's Copart browser that could place a bid, buy it now, or pay, whatever code runs.
-The only account action allowed is adding a lot to the user's watchlist.
+Hard rule: this bot never logs in, bids, buys, pays or touches an account on Copart. It reads the public lot
+search and nothing else. `install_no_bid_guard` blocks, at the network level, every write request in the bot's
+Copart browser except the public search, whatever code or page script sends it.
 """
 from __future__ import annotations
 
@@ -31,11 +31,11 @@ MODELS = ("SILVERADO", "SILVERADO 1500", "SILVERADO 2500", "SIERRA", "SIERRA 150
           "SUBURBAN", "YUKON", "YUKON XL", "AVALANCHE", "ESCALADE", "ESCALADE ESV", "EXPRESS", "SAVANA",
           "CAMARO", "CORVETTE", "G8", "CTS")
 
-# NO-BID GUARD. Reads (GET) are allowed except money-action pages. Writes (POST/PUT/PATCH/DELETE) to Copart are
-# allowed ONLY to the search API and the watchlist API, and never if the path mentions bid/buy/purchase/pay.
+# NO-BID GUARD. Reads (GET) are allowed except money-action and login pages. Writes (POST/PUT/PATCH/DELETE) to
+# Copart are allowed ONLY to the public search API, and never if the path mentions bid/buy/purchase/pay.
 MONEY = re.compile(r"bid|buy|purchase|pay|checkout|deposit|counter-?offer|invoice", re.I)
-MONEY_PAGES = re.compile(r"/(placebid|bid/|buynow|buy-it-now|purchase|payment|checkout)", re.I)
-WRITE_ALLOWLIST = (re.compile(r"^/public/lots/search-results$"), re.compile(r"watch-?list", re.I))
+MONEY_PAGES = re.compile(r"/(placebid|bid/|buynow|buy-it-now|purchase|payment|checkout|login|signin)", re.I)
+WRITE_ALLOWLIST = (re.compile(r"^/public/lots/search-results$"),)
 
 
 def is_forbidden(url: str, method: str) -> bool:

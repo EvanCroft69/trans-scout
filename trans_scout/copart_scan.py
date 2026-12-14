@@ -1,5 +1,5 @@
-"""One Copart scan: search nearby yards, evaluate every lot, record, then add qualifying lots to the user's
-watchlist. VIEW + WATCHLIST ONLY: the no-bid guard is installed before any page loads."""
+"""One Copart scan: search nearby yards (public search, logged out), evaluate every lot, record. Qualifying lots
+show in the app's Copart list by lot number. VIEW ONLY: the no-bid guard is installed before any page loads."""
 from __future__ import annotations
 
 import asyncio
@@ -51,7 +51,7 @@ def evaluate_all(run_id: int, lots: list[CopartLot], cfg: Mapping[str, Any]) -> 
         conn.close()
 
 
-async def run_copart(cfg: Mapping[str, Any], *, watchlist: bool = True) -> dict[str, Any]:
+async def run_copart(cfg: Mapping[str, Any]) -> dict[str, Any]:
     with db.session() as conn:
         run_id = db.start_run(conn, "copart", _code_rev(), _settings_snapshot(cfg))
     stats: dict[str, Any] = {"site": "copart", "run_id": run_id, "blocked": False}
@@ -64,8 +64,6 @@ async def run_copart(cfg: Mapping[str, Any], *, watchlist: bool = True) -> dict[
             await collector.open(page)
             lots = await collector.search(page)
             stats.update(await asyncio.to_thread(evaluate_all, run_id, lots, cfg))
-            if watchlist:
-                stats["watchlisted"] = await collector.add_new_to_watchlist(page)
     except BotCheck as exc:
         log.warning("copart: %s", exc)
         stats.update(blocked=True, block_reason=str(exc))

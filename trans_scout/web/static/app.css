@@ -134,3 +134,9 @@ details.box summary { font-weight:700; cursor:pointer; }
 .stats { display:flex; justify-content:space-between; text-align:center; }
 .stats b { display:block; font-size:20px; } .stats span { font-size:11px; color:var(--muted); }
 .fb { display:block; text-align:center; margin-top:10px; color:var(--accent); font-weight:600; }
+
+/* copart */
+.lot { display:flex; gap:10px; padding:10px 0; border-top:1px solid var(--line); color:var(--ink); }
+.lot:first-of-type { border-top:0; }
+.lot img { width:96px; height:72px; object-fit:cover; border-radius:8px; flex:none; }
+.tabs a { font-size:10px; }
