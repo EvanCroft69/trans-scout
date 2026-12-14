@@ -15,7 +15,7 @@ def conn(tmp_path):
 
 def _listing(sid="1", price=3000, **kw):
     base = dict(source=Source.KSL, source_id=sid, url=f"https://x/{sid}", title="2011 Chevrolet Silverado 1500",
-                price=price, year=2011, model="silverado 1500", mileage=150000)
+                price=price, year=2011, model="silverado 1500", mileage=150000, description="runs good")
     base.update(kw)
     return Listing(**base)
 
@@ -33,6 +33,7 @@ def test_upsert_new_then_existing_tracks_price_drop(conn):
 def test_upsert_keeps_description_when_card_has_none(conn):
     lid, _ = db.upsert_listing(conn, _listing(description="bad trans, slips"))
     db.upsert_listing(conn, _listing(description=""))
+    assert db.known_price(conn, "ksl", "1") == 3000
     assert db.get_listing(conn, lid)["description"] == "bad trans, slips"
 
 
@@ -70,3 +71,22 @@ def test_set_stage_rejects_bad_input(conn):
         db.set_stage(conn, lid, "teleported")
     with pytest.raises(ValueError):
         db.set_stage(conn, lid, "bought", price="; DROP TABLE")
+
+
+def test_known_price_is_none_until_detail_read(conn):
+    db.upsert_listing(conn, _listing("5", description=""))
+    assert db.known_price(conn, "ksl", "5") is None
+    assert db.needs_analysis(conn, "v1") == []          # nothing to read yet
+
+
+def test_price_change_rearms_alert(conn):
+    lid, _ = db.upsert_listing(conn, _listing("6", price=3000))
+    db.mark_notified(conn, lid)
+    db.upsert_listing(conn, _listing("6", price=2500))
+    assert db.get_listing(conn, lid)["notified_at"] is None
+
+
+def test_migrations_idempotent(tmp_path):
+    p = tmp_path / "m.db"
+    db.connect(p).close()
+    db.connect(p).close()

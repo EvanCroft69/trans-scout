@@ -56,3 +56,12 @@ def test_goals_profit(client):
 def test_pwa_files(client):
     assert client.get("/manifest.webmanifest").json()["short_name"] == "Scout"
     assert client.get("/sw.js").status_code == 200
+
+
+def test_cross_site_post_blocked(client):
+    r = client.post("/listing/1/stage", data={"stage": "bought"}, headers={"origin": "https://evil.example"})
+    assert r.status_code == 403
+
+
+def test_unknown_host_blocked(client):
+    assert client.get("/", headers={"host": "evil.example"}).status_code == 400

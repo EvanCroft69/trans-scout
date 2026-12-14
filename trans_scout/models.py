@@ -82,4 +82,4 @@ class Valuation:
 
     @property
     def viable(self) -> bool:
-        return self.walk_away > 0
+        return self.walk_away > 0 and self.target > 0

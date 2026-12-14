@@ -45,16 +45,24 @@ def notify_new_leads(cfg: Mapping[str, Any]) -> int:
             v = json.loads(row["valuation"] or "{}")
             hot = is_hot(row)
             if hot:
-                push(f"Hot lead: {row['title']}",
-                     f"Asking ${row['price']:,} · open ${v.get('opening', 0):,} · {row['location'] or ''}",
-                     cfg, path=f"/listing/{row['id']}", priority="high")
+                ok = push(f"Hot lead: {row['title']}",
+                          f"Asking ${row['price']:,} · open ${v.get('opening', 0):,} · {row['location'] or ''}",
+                          cfg, path=f"/listing/{row['id']}", priority="high")
+                if not ok:
+                    continue      # retry next run
                 sent += 1
+            # Not hot: marked so it is not re-checked; a price change clears the mark (db.upsert_listing).
             db.mark_notified(conn, row["id"])
     return sent
 
 
 async def run_forever(cfg: Mapping[str, Any]) -> None:
-    due = {"ksl": datetime.now(), "facebook": datetime.now() + timedelta(minutes=5)}
+    start = datetime.now()
+    start_hour, end_hour = cfg["cadence"]["facebook_hours"]
+    fb_first = start + timedelta(minutes=5)
+    if not (start_hour <= fb_first.hour < end_hour):
+        fb_first = start + next_delay("facebook", cfg, start)
+    due = {"ksl": start, "facebook": fb_first}
     while True:
         now = datetime.now()
         site = min(due, key=due.get)
@@ -65,11 +73,12 @@ async def run_forever(cfg: Mapping[str, Any]) -> None:
             stats = await run_collector(site, cfg)
             log.info("run %s: %s", site, stats)
             if stats.get("blocked"):
-                push(f"{site.upper()} needs you", f"{site} showed a bot check. Run: python -m trans_scout login {site}",
-                     cfg, priority="high")
+                await asyncio.to_thread(
+                    push, f"{site.upper()} needs you",
+                    f"{site} showed a bot check. Run: python -m trans_scout login {site}", cfg, priority="high")
                 due[site] = datetime.now() + BACKOFF[site]
                 continue
-            notify_new_leads(cfg)
+            await asyncio.to_thread(notify_new_leads, cfg)
         except Exception:  # keep the loop alive; the next run retries
             log.exception("run %s failed", site)
         due[site] = datetime.now() + next_delay(site, cfg, datetime.now())

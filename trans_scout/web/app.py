@@ -10,12 +10,28 @@ from fastapi import FastAPI, Form, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
+from starlette.middleware.trustedhost import TrustedHostMiddleware
+from urllib.parse import urlparse
 
 from trans_scout.config import settings
 from trans_scout.storage import db
 
 HERE = Path(__file__).parent
 app = FastAPI(title="Trans Scout", docs_url=None, redoc_url=None)
+# Only localhost and the Tailscale name may reach the app (blocks DNS-rebinding tricks).
+app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1", "*.ts.net", "testserver"])
+
+
+@app.middleware("http")
+async def same_origin_posts(request: Request, call_next):
+    """Reject form posts that come from another site (CSRF)."""
+    if request.method == "POST":
+        origin = request.headers.get("origin") or request.headers.get("referer")
+        if origin and urlparse(origin).netloc != request.headers.get("host"):
+            return HTMLResponse("cross-site request blocked", status_code=403)
+    return await call_next(request)
+
+
 app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
 templates = Jinja2Templates(directory=HERE / "templates")
 
@@ -42,7 +58,8 @@ def card(row: Any) -> dict[str, Any]:
     failures = [x for x, k in (("Trans", "trans_failure"), ("AFM", "afm_failure")) if a.get(k) in ("yes", "maybe")]
     keys = row.keys()
     return {
-        "id": row["id"], "source": row["source"], "url": row["url"], "title": row["title"], "price": price,
+        "id": row["id"], "source": row["source"],
+        "url": row["url"] if str(row["url"]).startswith(("https://", "http://")) else "#", "title": row["title"], "price": price,
         "mileage": row["mileage"], "location": row["location"],
         "miles": round(row["road_miles"]) if row["road_miles"] is not None else None,
         "photo": photos[0] if photos else None, "photos": photos,

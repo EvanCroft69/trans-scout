@@ -36,7 +36,7 @@ fixed_value = median asking price of local RUNNING comps matching spec (miles-ad
               x title_pct     (clean 100%, rebuilt 80%, salvage 70%   - TBD)
               (factory trim/options only affect which comps match; aftermarket parts add nothing)
 fast_sale   = 10th percentile of PRIVATE-PARTY running comps (dealer listings excluded)
-              x grade_pct x title_pct   (priced as the best deal in the search, so it sells in 1-2 weeks)
+              x (grade_pct / grade_pct[B]) x title_pct   (comps describe a typical grade-B vehicle, so grade is relative to B)
               # KSL sample 2026-12-13: GMT900 truck ~$6,000, GMT900 SUV ~$5,500, K2XX WT ~$8,000, K2XX LT/LTZ ~$13,000
 floors      : no target floor (rough trucks can go well under $1,000); opening >= $500 unless target is lower
 

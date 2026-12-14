@@ -78,6 +78,9 @@ def valuate(
     raw_target = max(fast_sale - costs - p["target_multiple"] * min_profit,
                      p["target_min_pct_of_walk"] * walk_away)
     target = marketplace_round(raw_target)
+    if target <= 0:
+        return Valuation(fast_sale, repair, transport, selling, min_profit, walk_away, 0, 0,
+                         comps_used, tuple(notes + ["margin too thin for a real offer"]))
     opening = min(max(marketplace_round(p["opening_pct_of_target"] * raw_target), p["opening_floor"]), target)
     return Valuation(fast_sale, repair, transport, selling, min_profit, walk_away, target, opening,
                      comps_used, tuple(notes))

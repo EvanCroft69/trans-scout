@@ -17,7 +17,8 @@ def conn(tmp_path):
 
 def add(conn, sid, title, price, year, engine="5.3L 8-Cyl", lat=40.6, lon=-111.9, **kw):
     lid, _ = db.upsert_listing(conn, Listing(Source.KSL, sid, f"u{sid}", title, price, year=year,
-                                             engine=engine, lat=lat, lon=lon, mileage=180000, **kw))
+                                             engine=engine, lat=lat, lon=lon, mileage=180000,
+                                             description=kw.pop("description", "see photos"), **kw))
     return db.get_listing(conn, lid)
 
 
@@ -76,3 +77,26 @@ def test_fast_sale_grade_relative_to_b():
     f = Fitment("GMT900", "6L80E", "true")
     assert pipeline.fast_sale_value([], f, Analysis(grade="B", title_status="clean"), CFG) == (6000, 0)
     assert pipeline.fast_sale_value([], f, Analysis(grade="D", title_status="salvage"), CFG)[0] == round(6000 * 0.70 / 0.92 * 0.70)
+
+
+def test_unknown_location_assumes_far_edge(conn):
+    row = add(conn, "1", "2012 Chevrolet Silverado 1500 LT", 1000, 2012, lat=None, lon=None)
+    pipeline.evaluate(conn, row, CFG, analyze=fake(Analysis(trans_failure=Verdict.YES, grade="B", title_status="clean")))
+    import json
+    v = json.loads(db.get_listing(conn, row["id"])["valuation"])
+    assert v["transport"] == 438   # 500 road mi x 2 / 8 mpg x $3.50
+
+
+def test_llm_outage_stops_batch(conn):
+    from trans_scout.analysis.llm import LLMError
+    for i in range(5):
+        add(conn, str(i), "2012 Chevrolet Silverado 1500 LT", 2000, 2012)
+    calls = []
+
+    def down(listing, cfg):
+        calls.append(1)
+        raise LLMError("down")
+    from unittest.mock import patch
+    with patch.object(pipeline.reader, "analyze", down):
+        stats = pipeline.run(conn, CFG)
+    assert stats["errors"] == 3 and len(calls) == 3

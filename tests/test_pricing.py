@@ -131,3 +131,9 @@ def test_few_comps_is_flagged():
     f = Fitment("GMT900", "6L80E", "true")
     v = valuate(6000, f, _a(trans_failure=Verdict.YES), road_miles=0, comps_used=1, cfg=CFG)
     assert any("few comps" in n for n in v.notes)
+
+
+def test_thin_margin_is_not_viable():
+    f = Fitment("GMT800", "4L60E", "false")
+    v = valuate(2900, f, _a(trans_failure=Verdict.YES), road_miles=0, comps_used=5, cfg=CFG)
+    assert v.walk_away > 0 and v.target == 0 and not v.viable

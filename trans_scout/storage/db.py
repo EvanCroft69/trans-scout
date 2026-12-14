@@ -86,11 +86,26 @@ def connect(path: Path | None = None) -> sqlite3.Connection:
 
 
 def _migrate(conn: sqlite3.Connection) -> None:
-    version = conn.execute("PRAGMA user_version").fetchone()[0]
-    for i, sql in enumerate(_MIGRATIONS[version:], start=version + 1):
-        conn.executescript(sql)
-        conn.execute(f"PRAGMA user_version={i}")
+    """Each migration and its version bump commit together; BEGIN IMMEDIATE serializes concurrent starts."""
+    if conn.execute("PRAGMA user_version").fetchone()[0] >= len(_MIGRATIONS):
+        return
     conn.commit()
+    old_level = conn.isolation_level
+    conn.isolation_level = None
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        version = conn.execute("PRAGMA user_version").fetchone()[0]
+        for i, sql in enumerate(_MIGRATIONS[version:], start=version + 1):
+            for stmt in (x.strip() for x in sql.split(";")):
+                if stmt:
+                    conn.execute(stmt)
+            conn.execute(f"PRAGMA user_version={int(i)}")
+        conn.execute("COMMIT")
+    except Exception:
+        conn.execute("ROLLBACK")
+        raise
+    finally:
+        conn.isolation_level = old_level
 
 
 @contextmanager
@@ -122,7 +137,8 @@ def upsert_listing(conn: sqlite3.Connection, listing: Listing) -> tuple[int, boo
         return conn.execute("SELECT last_insert_rowid()").fetchone()[0], True
 
     history = json.loads(row["price_history"])
-    if listing.price is not None and listing.price != row["price"]:
+    price_changed = listing.price is not None and listing.price != row["price"]
+    if price_changed:
         history = history + [[ts, listing.price]]
     # Keep richer data from earlier detail fetches when the search card has less.
     updates = {k: v for k, v in data.items() if v not in (None, "", "[]") and k not in ("source", "source_id")}
@@ -131,6 +147,8 @@ def upsert_listing(conn: sqlite3.Connection, listing: Listing) -> tuple[int, boo
         f"UPDATE listings SET {sets}, last_seen=?, active=1, removed_at=NULL, price_history=? WHERE id=?",
         [*updates.values(), ts, json.dumps(history), row["id"]],
     )
+    if price_changed:  # a price drop can turn a lead hot; allow a new alert
+        conn.execute("UPDATE listings SET notified_at=NULL WHERE id=?", (row["id"],))
     return row["id"], False
 
 
@@ -145,23 +163,25 @@ def mark_removed(conn: sqlite3.Connection, source: str, seen_ids: set[str], *, s
 
 def known_price(conn: sqlite3.Connection, source: str, source_id: str) -> int | None:
     """Stored price for a listing, or None if never seen. A stored listing without a price returns -1."""
-    row = conn.execute("SELECT price FROM listings WHERE source=? AND source_id=?", (source, source_id)).fetchone()
-    if row is None:
-        return None
+    row = conn.execute("SELECT price, description FROM listings WHERE source=? AND source_id=?",
+                       (source, source_id)).fetchone()
+    if row is None or not row["description"]:
+        return None  # never seen, or detail page not read yet: fetch it
     return row["price"] if row["price"] is not None else -1
 
 
-def expire_stale(conn: sqlite3.Connection, source: str, days: int = 3) -> int:
+def expire_stale(conn: sqlite3.Connection, source: str, days: int = 7) -> int:
     """Listings not seen for `days` are treated as gone (sold or removed)."""
     cur = conn.execute(
         "UPDATE listings SET active=0, removed_at=? WHERE source=? AND active=1 "
-        "AND last_seen < datetime('now', ?)", (now(), source, f"-{days} days"))
+        "AND datetime(last_seen) < datetime('now', ?)", (now(), source, f"-{days} days"))
     return cur.rowcount
 
 
 def needs_analysis(conn: sqlite3.Connection, version: str, limit: int = 50) -> list[sqlite3.Row]:
     return conn.execute(
-        "SELECT * FROM listings WHERE active=1 AND (analysis_version IS NULL OR "
+        "SELECT * FROM listings WHERE active=1 AND description IS NOT NULL AND description != '' "
+        "AND (analysis_version IS NULL OR "
         "(analysis_version != ? AND analysis_version != 'skipped')) "
         "ORDER BY first_seen DESC LIMIT ?", (version, limit)).fetchall()
 
@@ -197,6 +217,8 @@ def running_comps(conn: sqlite3.Connection, model: str) -> list[dict[str, Any]]:
     """Private-party listings of this model that the AI found NOT failed."""
     rows = conn.execute(
         "SELECT year, model, mileage, price FROM listings WHERE model=? AND price > 1000 "
+        "AND description IS NOT NULL AND description != '' "
+        "AND datetime(last_seen) > datetime('now', '-60 days') "
         "AND (seller_type IS NULL OR seller_type != 'dealer') AND analysis IS NOT NULL "
         "AND json_extract(analysis,'$.trans_failure')='no' AND json_extract(analysis,'$.afm_failure')='no' "
         "AND json_extract(analysis,'$.engine_damage')=0",
