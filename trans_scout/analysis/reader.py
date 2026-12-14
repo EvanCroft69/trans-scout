@@ -12,7 +12,7 @@ from trans_scout.models import Analysis, Listing, Verdict
 
 log = logging.getLogger(__name__)
 PROMPTS = Path(__file__).parent / "prompts"
-VERSION = "reader_v1+vision_v1"
+VERSION = "reader_v1+vision_v1"   # photos_graded added without a version bump: old rows default to 0
 
 ChatFn = Callable[..., dict[str, Any]]
 
@@ -58,7 +58,28 @@ def parse_vision(data: Mapping[str, Any]) -> dict[str, Any]:
         "grade": grade if grade in {"A", "B", "C", "D"} else "C",
         "major_damage": bool(data.get("major_damage")),
         "trim_badge": (str(data["trim_badges"])[:30] if data.get("trim_badges") else None),
+        "visible_damage": tuple(str(s)[:80] for s in (data.get("visible_damage") or [])[:8]),
+        "drive": data.get("drive") if data.get("drive") in ("4WD", "2WD") else None,
+        "cab": data.get("cab") if data.get("cab") in ("regular", "extended", "crew") else None,
     }
+
+
+def grade_photos(listing: Listing, fields: dict[str, Any], cfg: Mapping[str, Any], *, chat: ChatFn = chat_json,
+                 fetch_photos: Callable[[tuple[str, ...]], list[bytes]] | None = None) -> dict[str, Any]:
+    """Grade the listing photos (condition after repair). Returns updated Analysis fields; photos_graded stays 0
+    if no photo could be fetched or the model failed."""
+    photos = (fetch_photos or _fetch_photos)(listing.photos[:max(1, cfg["llm"].get("vision_photos", 4))])
+    if not photos:
+        return fields
+    try:
+        vprompt = fill((PROMPTS / "vision_v1.txt").read_text(), title=listing.title)
+        v = parse_vision(chat(vprompt, model=cfg["llm"]["vision_model"], cfg=cfg, images=photos))
+    except LLMError as exc:
+        log.warning("vision failed for %s: %s", listing.url, exc)
+        return fields
+    return {**fields, "grade": v["grade"], "other_damage": fields.get("other_damage", False) or v["major_damage"],
+            "trim": fields.get("trim") or v["trim_badge"], "photos_graded": len(photos),
+            "visible_damage": v["visible_damage"], "drive": v["drive"], "cab": v["cab"]}
 
 
 def fill(template: str, **values: Any) -> str:
@@ -93,16 +114,7 @@ def analyze(listing: Listing, cfg: Mapping[str, Any], *, chat: ChatFn = chat_jso
     failed = fields["trans_failure"] != Verdict.NO or fields["afm_failure"] != Verdict.NO
 
     if failed and not is_parts and listing.photos:
-        photos = fetch_photos(listing.photos[:cfg["llm"].get("vision_photos", 4)])
-        if photos:
-            try:
-                vprompt = fill((PROMPTS / "vision_v1.txt").read_text(), title=listing.title)
-                v = parse_vision(chat(vprompt, model=cfg["llm"]["vision_model"], cfg=cfg, images=photos))
-                fields["grade"] = v["grade"]
-                fields["other_damage"] = fields["other_damage"] or v["major_damage"]
-                fields["trim"] = fields["trim"] or v["trim_badge"]
-            except LLMError as exc:
-                log.warning("vision failed for %s: %s", listing.url, exc)
+        fields = grade_photos(listing, fields, cfg, chat=chat, fetch_photos=fetch_photos)
     if listing.title_status and fields["title_status"] == "unknown":
         fields["title_status"] = listing.title_status
     return Analysis(**fields), is_parts

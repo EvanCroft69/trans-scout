@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block body %}
+<h1>Offers</h1>
+{% if approve_mode %}<p class="muted small">Approve mode: nothing goes to a seller until you tap Send.</p>{% endif %}
+
+{% if g.decide %}<section class="box"><h2>Needs you</h2>
+{% for c in g.decide %}<a class="row" href="/convo/{{ c.id }}"><b>{{ c.title }}</b><br>
+  {% if c.status == 'needs_user' %}Seller wants {{ c.seller_price|money }} · profit ≈ {{ c.profit_seller|money }}{% else %}{{ c.note or 'Seller needs a human reply' }}{% endif %}</a>{% endfor %}
+</section>{% endif %}
+
+{% if g.agreed %}<section class="box"><h2>Price agreed: set up pickup</h2>
+{% for c in g.agreed %}<a class="row" href="/convo/{{ c.id }}"><b>{{ c.title }}</b><br>{{ c.agreed|money }} · profit ≈ {{ c.profit_agreed|money }}</a>{% endfor %}
+</section>{% endif %}
+
+{% if drafts %}<section class="box"><h2>To approve ({{ drafts|length }})</h2>
+{% for m in drafts %}<form method="post" action="/msg/{{ m.id }}/approve" class="draft">
+  <p><a href="/convo/{{ m.conversation_id }}"><b>{{ m.title }}</b></a> · {{ m.kind }}{% if m.price %} · {{ m.price|money }}{% endif %}</p>
+  <textarea name="text" rows="3" maxlength="600">{{ m.text }}</textarea>
+  <div class="btns"><button class="btn primary">Send</button>
+  <button class="btn" formaction="/msg/{{ m.id }}/skip">Skip</button></div>
+</form>{% endfor %}
+</section>{% endif %}
+
+{% if queued %}<section class="box"><h2>Sending soon ({{ queued|length }})</h2>
+{% for m in queued %}<p class="small"><b>{{ m.title }}</b>: {{ m.text }}</p>{% endfor %}
+<p class="muted small">Sent on the next messaging pass (8am–9pm, spaced out).</p></section>{% endif %}
+
+<section class="box"><h2>Talking to ({{ g.live|length }})</h2>
+{% for c in g.live %}<a class="row" href="/convo/{{ c.id }}"><b>{{ c.title }}</b><br>
+  {{ c.status }} · our offer {{ c.last_offer|money }} · asking {{ c.asking|money }}</a>
+{% else %}<p class="muted">No conversations yet.</p>{% endfor %}
+</section>
+{% endblock %}

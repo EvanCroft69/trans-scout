@@ -28,9 +28,11 @@ def usage(conn: sqlite3.Connection, site: str, now: datetime) -> Usage:
         page_loads_today=one("SELECT count(*) FROM search_log s JOIN scan_runs r ON r.id=s.run_id "
                              "WHERE r.site=? AND r.started_at >= ?", site, day)
         + one("SELECT count(*) FROM read_log l JOIN scan_runs r ON r.id=l.run_id "
-              "WHERE r.site=? AND l.read_at >= ?", site, day),
+              "WHERE r.site=? AND l.read_at >= ?", site, day)
+        + one("SELECT count(*) FROM msg_page_log WHERE site=? AND kind != 'blocked' AND at >= ?", site, day),
         blocks_last_7d=one("SELECT count(*) FROM scan_runs WHERE site=? AND status='blocked' AND started_at >= ?",
-                           site, week),
+                           site, week)
+        + one("SELECT count(*) FROM msg_page_log WHERE site=? AND kind='blocked' AND at >= ?", site, week),
         first_scan=datetime.fromisoformat(first) if first else None,
     )
 

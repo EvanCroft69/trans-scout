@@ -11,10 +11,12 @@ from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from starlette.middleware.trustedhost import TrustedHostMiddleware
-from urllib.parse import urlparse
+from urllib.parse import quote, urlparse
 
 from trans_scout.config import settings
-from trans_scout.storage import db
+from trans_scout.negotiation import engine
+from trans_scout.negotiation.state import profit_at
+from trans_scout.storage import convos, db
 
 HERE = Path(__file__).parent
 app = FastAPI(title="Trans Scout", docs_url=None, redoc_url=None)
@@ -171,6 +173,75 @@ def market_view(request: Request):
                 "opened": json.loads(r["run_stats"]).get("analyzed", 0)} for r in scans]
     return templates.TemplateResponse(request, "market.html", {
         "m": latest, "history": history, "tab": "market"})
+
+
+def _conv_view(row: Any) -> dict[str, Any]:
+    v = json.loads(row["valuation"] or "{}") if row["valuation"] else {}
+    lad = json.loads(row["ladder"])
+    sp = row["seller_price"]
+    return {"id": row["id"], "listing_id": row["listing_id"], "title": row["title"], "status": row["status"],
+            "asking": row["price"], "last_offer": row["last_offer"], "seller_price": sp,
+            "agreed": row["agreed_price"], "cap": lad["cap"], "walk_away": lad["walk_away"], "steps": lad["steps"],
+            "profit_seller": profit_at(v, sp) if v.get("fast_sale") and sp else None,
+            "profit_agreed": profit_at(v, row["agreed_price"]) if v.get("fast_sale") and row["agreed_price"] else None,
+            "note": row["note"], "seller": row["seller_name"], "url": row["url"]}
+
+
+@app.get("/inbox", response_class=HTMLResponse)
+def inbox(request: Request):
+    with db.session() as conn:
+        drafts = [dict(m) for m in convos.outbox(conn, "draft")]
+        queued = [dict(m) for m in convos.outbox(conn, "approved")]
+        groups = {k: [_conv_view(r) for r in convos.by_status(conn, *st)] for k, st in (
+            ("decide", ("needs_user", "handoff")), ("agreed", ("agreed",)),
+            ("live", ("offered", "negotiating", "closed_high")))}
+    return templates.TemplateResponse(request, "inbox.html", {
+        "drafts": drafts, "queued": queued, "g": groups, "tab": "offers",
+        "approve_mode": settings()["messaging"]["approve_mode"]})
+
+
+@app.get("/convo/{conv_id}", response_class=HTMLResponse)
+def convo_page(request: Request, conv_id: int, error: str = ""):
+    with db.session() as conn:
+        row = convos.get(conn, conv_id)
+        if row is None:
+            raise HTTPException(404)
+        msgs = [dict(m) for m in convos.messages(conn, conv_id)]
+    return templates.TemplateResponse(request, "convo.html", {
+        "c": _conv_view(row), "msgs": msgs, "tab": "offers", "error": error[:200]})
+
+
+@app.post("/msg/{msg_id}/approve")
+def msg_approve(msg_id: int, text: str = Form("")):
+    with db.session() as conn:
+        try:
+            engine.approve(conn, msg_id, text[:600] or None)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc))
+    return RedirectResponse("/inbox", status_code=303)
+
+
+@app.post("/msg/{msg_id}/skip")
+def msg_skip(msg_id: int):
+    with db.session() as conn:
+        try:
+            engine.skip(conn, msg_id)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc))
+    return RedirectResponse("/inbox", status_code=303)
+
+
+@app.post("/convo/{conv_id}/decide")
+def convo_decide(conv_id: int, choice: str = Form(...), price: str = Form("")):
+    if choice not in ("accept", "counter", "pass", "takeover"):
+        raise HTTPException(400, "bad choice")
+    with db.session() as conn:
+        try:
+            engine.user_decision(conn, conv_id, choice, _opt_int(price))
+        except ValueError as exc:
+            conn.rollback()
+            return RedirectResponse(f"/convo/{conv_id}?error={quote(str(exc)[:150])}", status_code=303)
+    return RedirectResponse(f"/convo/{conv_id}", status_code=303)
 
 
 @app.get("/manifest.webmanifest")

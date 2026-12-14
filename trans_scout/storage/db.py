@@ -141,6 +141,45 @@ _MIGRATIONS = [
         PRIMARY KEY (run_id, lot)
     );
     """,
+    # v7: messaging / negotiation (one conversation per listing; outbox needs approval in approve_mode)
+    """
+    CREATE TABLE conversations (
+        id INTEGER PRIMARY KEY,
+        listing_id INTEGER NOT NULL UNIQUE REFERENCES listings(id),
+        source TEXT NOT NULL,
+        seller_name TEXT, seller_key TEXT,
+        thread_url TEXT, inbox_snippet TEXT,
+        status TEXT NOT NULL,
+        ladder TEXT NOT NULL,
+        last_offer INTEGER NOT NULL,
+        counters_used INTEGER NOT NULL DEFAULT 0,
+        asking_at_last_msg INTEGER,
+        seller_price INTEGER, agreed_price INTEGER,
+        followups_sent INTEGER NOT NULL DEFAULT 0,
+        stands_sent INTEGER NOT NULL DEFAULT 0, drop_sent INTEGER NOT NULL DEFAULT 0,
+        last_out_at TEXT, last_in_at TEXT,
+        note TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+    );
+    CREATE INDEX idx_conv_status ON conversations(status);
+    CREATE INDEX idx_conv_seller ON conversations(seller_key);
+    CREATE TABLE messages (
+        id INTEGER PRIMARY KEY,
+        conversation_id INTEGER NOT NULL REFERENCES conversations(id),
+        direction TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        text TEXT NOT NULL,
+        price INTEGER, variant INTEGER,
+        status TEXT NOT NULL,
+        intent TEXT, error TEXT,
+        created_at TEXT NOT NULL, approved_at TEXT, sent_at TEXT
+    );
+    CREATE INDEX idx_msg_status ON messages(status);
+    CREATE TABLE msg_page_log (
+        id INTEGER PRIMARY KEY,
+        site TEXT NOT NULL, kind TEXT NOT NULL, at TEXT NOT NULL, note TEXT
+    )
+    """,
 ]
 
 

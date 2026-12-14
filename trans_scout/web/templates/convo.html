@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block body %}
+<h1>{{ c.title }}</h1>
+<p class="muted">{{ c.status }}{% if c.seller %} · {{ c.seller }}{% endif %} · asking {{ c.asking|money }}</p>
+{% if error %}<p class="warn">{{ error }}</p>{% endif %}
+<a class="btn" href="/listing/{{ c.listing_id }}">Vehicle details</a>
+<a class="btn" href="{{ c.url }}" target="_blank" rel="noopener">Open listing</a>
+
+<section class="box"><h2>Numbers</h2>
+<p>Offers: {% for s in c.steps %}{{ s|money }}{% if not loop.last %} → {% endif %}{% endfor %}
+ · bot agrees up to {{ c.cap|money }} · walk away above {{ c.walk_away|money }}</p>
+<p>Our last offer {{ c.last_offer|money }}{% if c.seller_price %} · seller wants {{ c.seller_price|money }} (profit ≈ {{ c.profit_seller|money }}){% endif %}
+{% if c.agreed %} · <b>agreed {{ c.agreed|money }}</b> (profit ≈ {{ c.profit_agreed|money }}){% endif %}</p>
+{% if c.note %}<p class="muted small">{{ c.note }}</p>{% endif %}
+</section>
+
+{% if c.status not in ('closed', 'cold', 'skipped') %}
+<section class="box"><h2>Your call</h2>
+<form method="post" action="/convo/{{ c.id }}/decide" class="track">
+  {% if c.seller_price %}<button class="btn primary" name="choice" value="accept">Accept {{ c.seller_price|money }}</button>{% endif %}
+  <label>Counter <input name="price" inputmode="numeric" placeholder="{{ c.cap }}"></label>
+  <button class="btn" name="choice" value="counter">Send counter</button>
+  <button class="btn" name="choice" value="pass">Pass (polite no)</button>
+  <button class="btn" name="choice" value="takeover">I'll take it from here</button>
+</form></section>{% endif %}
+
+<section class="box"><h2>Chat</h2>
+{% for m in msgs %}<p class="msg {{ 'me' if m.direction == 'out' else 'them' }}">
+  {{ m.text }}<br><span class="muted small">{{ m.kind }} · {{ m.status }}{% if m.intent %} · read as {{ m.intent }}{% endif %} · {{ (m.sent_at or m.created_at)[:16] }}</span></p>
+{% else %}<p class="muted">No messages yet.</p>{% endfor %}
+</section>
+{% endblock %}

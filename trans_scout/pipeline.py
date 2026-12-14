@@ -148,6 +148,7 @@ def stored_analysis(row: Any) -> Analysis:
     fields["trans_failure"] = Verdict(fields.get("trans_failure", "no"))
     fields["afm_failure"] = Verdict(fields.get("afm_failure", "no"))
     fields["symptoms"] = tuple(fields.get("symptoms") or ())
+    fields["visible_damage"] = tuple(fields.get("visible_damage") or ())
     return Analysis(**fields)
 
 

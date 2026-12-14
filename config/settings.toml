@@ -81,8 +81,8 @@ monthly_profit = 7500
 host = "http://localhost:11434"
 text_model = "qwen2.5:14b"
 vision_model = "qwen2.5vl:latest"
-timeout_s = 900              # CPU-only on the NAS: a 14B read takes 1.5-3 min, photos longer
-vision_photos = 2           # photos graded per suspected failure (4080: 4 is fine; CPU: keep 1-2)
+timeout_s = 180              # 4080 Super: a read takes seconds
+vision_photos = 3           # photos graded per suspected failure (offers need >= 1)
 
 [sources]
 enabled = ["facebook"]   # KSL blocks automated browsers (PerimeterX); add back later
@@ -123,8 +123,13 @@ backoff_hours = [6, 24, 72] # 1st, 2nd, 3rd+ block within 7 days
 approve_mode = true
 hours = [8, 21]
 daily_cap = { facebook = 10, ksl = 10 }
-followup_days = [3, 7]
-no_followup_days = 10
+followup_days = [3, 7]      # no reply: follow-ups this many days after the offer
+cold_after_days = 4         # after the last follow-up, mark cold after this many more days
+no_followup_days = 10       # seller said too low and the ad is still up: one "offer still stands"
+price_drop_wait_hours = 20  # follow up on a price drop after this long
+daily_reply_cap = 40        # counters, answers and follow-ups per day (openers use daily_cap)
+check_minutes = [30, 50]    # how often to check for replies between scans (8am-9pm)
+send_pause = [40, 120]      # seconds between sent messages
 
 [notify]
 ntfy_server = "https://ntfy.sh"
@@ -133,3 +138,10 @@ ntfy_topic = ""             # set in .env as NTFY_TOPIC
 [web]
 host = "127.0.0.1"          # the scheduler/service also binds the Tailscale IP; never 0.0.0.0
 port = 7171
+
+[negotiation]               # pure rules in negotiation/state.py
+max_counters = 2            # raises after the opener
+opener_pct_of_asking = 0.70 # the opener is never more than this share of the asking price
+min_offer = 500             # never open lower than this (unless the most we'd pay is lower)
+min_photos_graded = 1       # no offer until the AI graded at least this many photos
+min_confidence = 0.5        # no offer when the AI is less sure than this that something failed

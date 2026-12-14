@@ -294,3 +294,18 @@ Every scan:
    once unless its price changes.
 5. AI reads + photo grade, valuation, alerts, then a market snapshot is saved.
 Tuning knobs: `[market_value]` and `[deal_filter]` in settings.toml.
+
+## Messaging (built 2026-12-14, approve mode on)
+- Code: negotiation/state.py (pure rules), templates.py, replies.py (local LLM + price must appear in the seller's text),
+  engine.py (DB bookkeeping, notices), runner.py (messaging pass between scans), messengers/facebook.py (browser I/O).
+  Tables: conversations, messages (outbox: draft -> approved -> sent), msg_page_log (counts toward FB page budget/blocks).
+- Offers need: Facebook lead, AI confidence >= 0.5, >= 1 photo graded (the grader runs on demand), generation enabled.
+  Ladder opener -> mid -> cap, cap = min(target, asking, max_spend). Seller <= cap -> agree + "PRICE AGREED" push.
+  cap < seller <= walk_away -> push, user taps Accept/Counter/Pass in /convo/<id>. Above walk_away -> raise (max 2) or polite close.
+- Facebook facts (verified live, read-only): opener box = TEXTAREA + button aria-label "Send message to <name>";
+  "Message again" = already contacted (skip). Inbox Buying tab = /marketplace/inbox?targetTab=BUYER, rows read
+  name / "· title" / last message. Clicking a row opens a chat popup with a "Write to <name>" box.
+  Encrypted history is NOT restored in the bot's browser, so seller replies are read from the inbox preview;
+  cut-off previews go to the user.
+- NOT yet verified live: the actual send (opener and popup reply). First approved sends are the test; any send the
+  bot can't confirm is marked failed + pushed to the user, never retried.

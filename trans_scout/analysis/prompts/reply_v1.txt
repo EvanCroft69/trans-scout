@@ -1,0 +1,20 @@
+You help a buyer negotiate for a used vehicle on Facebook Marketplace. The buyer's last offer was ${last_offer}.
+The listing: {title} (asking ${asking}).
+
+Recent conversation (oldest first, "BUYER:" is us, "SELLER:" is them):
+{history}
+
+Classify the SELLER's newest message(s). Return ONLY this JSON:
+{
+ "intent": "accept" | "counter" | "ask_best" | "reject" | "question" | "sold" | "other",
+ "price": number or null,      // the dollar amount the SELLER asks for or agrees to, only if they wrote one
+ "question": "pickup" | "payment" | "purpose" | "other" | null
+}
+Rules:
+- accept = the seller agrees to the buyer's last offer ("ok", "deal", "sure come get it", "yes that works").
+- counter = the seller names their own price ("I'd take 2500", "can't go lower than 3k").
+- ask_best = the seller asks the buyer to go higher without a number ("what's your best", "can you do better").
+- reject = a plain no or "firm" with no number.
+- question: pickup = when/where can you get it; payment = cash/how will you pay; purpose = what will you do with it.
+- sold = sold, pending, or no longer available.
+- other = anything else, including scams, requests to text off Facebook, deposits, or shipping.

@@ -65,6 +65,10 @@ class Analysis:
     trim: str | None = None
     summary: str = ""
     already_fixed: bool = False       # "AFM delete done", "new trans"
+    photos_graded: int = 0            # photos the vision model actually graded (offers need >= 1)
+    visible_damage: tuple[str, ...] = ()
+    drive: str | None = None          # 4WD | 2WD from photos
+    cab: str | None = None            # regular | extended | crew from photos
 
 
 @dataclass(frozen=True)

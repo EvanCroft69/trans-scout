@@ -9,6 +9,7 @@ from typing import Any, Mapping
 
 from trans_scout import safety
 from trans_scout.collect import run_collector
+from trans_scout.negotiation import runner as messaging
 from trans_scout.notify.ntfy import push
 from trans_scout.storage import db
 
@@ -47,10 +48,25 @@ async def run_forever(cfg: Mapping[str, Any]) -> None:
         raise SystemExit("facebook is not enabled in settings.toml [sources]")
     now = datetime.now()
     due = now + timedelta(minutes=5) if safety.in_hours(now, cfg) else safety.next_morning(now, cfg)
+    msg_due = now + timedelta(minutes=2)
     while True:
         now = datetime.now()
+        if due > now and msg_due <= now:
+            msg_due = messaging.next_check(now, cfg)
+            try:
+                mstats = await messaging.tick(cfg)
+                if mstats.get("sent") or mstats.get("drafted"):
+                    log.info("messaging: %s", mstats)
+                if mstats.get("blocked"):
+                    with db.session() as conn:
+                        wait = safety.backoff(safety.usage(conn, "facebook", datetime.now()), cfg)
+                    due = max(due, datetime.now() + wait)
+                    msg_due = datetime.now() + wait
+            except Exception:  # keep the loop alive
+                log.exception("messaging pass failed")
+            continue
         if due > now:
-            await asyncio.sleep(min(60, (due - now).total_seconds()))
+            await asyncio.sleep(min(60, (due - now).total_seconds(), max(1, (msg_due - now).total_seconds())))
             continue
         if not safety.in_hours(now, cfg):
             due = safety.next_morning(now, cfg)
@@ -74,6 +90,7 @@ async def run_forever(cfg: Mapping[str, Any]) -> None:
                     "If it asks you to log in or confirm it's you: python -m trans_scout login facebook",
                     cfg, priority="high")
                 due = datetime.now() + wait
+                msg_due = due
                 continue
         except Exception:  # keep the loop alive; the next scan retries
             log.exception("facebook scan failed")
