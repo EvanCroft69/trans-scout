@@ -66,6 +66,9 @@ text_model = "qwen2.5:14b"
 vision_model = "qwen2.5vl:latest"
 timeout_s = 180
 
+[sources]
+enabled = ["facebook"]   # KSL blocks automated browsers (PerimeterX); add back later
+
 [cadence]                   # minutes between runs
 ksl = 20
 facebook_min = 45

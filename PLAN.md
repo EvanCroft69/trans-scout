@@ -1,6 +1,6 @@
 # Trans Scout: 6L80E vehicle finder (bad transmission or AFM/DOD failure)
 
-Status: building phase 1 (started 2026-12-13).
+Status: building phase 1 (started 2026-12-13). **Facebook only for now**: KSL rejects the bot's browser at its Press & Hold check; KSL is parked until there is a sanctioned way in (user uses KSL's own saved-search alerts meanwhile).
 
 ## Goal
 Business target: **$5-10k profit/month**, i.e. roughly 2-3 flips a month at a realistic ~$3-4k each.

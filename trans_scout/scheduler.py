@@ -62,7 +62,9 @@ async def run_forever(cfg: Mapping[str, Any]) -> None:
     fb_first = start + timedelta(minutes=5)
     if not (start_hour <= fb_first.hour < end_hour):
         fb_first = start + next_delay("facebook", cfg, start)
-    due = {"ksl": start, "facebook": fb_first}
+    due = {k: v for k, v in {"ksl": start, "facebook": fb_first}.items() if k in cfg["sources"]["enabled"]}
+    if not due:
+        raise SystemExit("no sources enabled in settings.toml [sources]")
     while True:
         now = datetime.now()
         site = min(due, key=due.get)
