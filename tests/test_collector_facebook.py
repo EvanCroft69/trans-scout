@@ -119,13 +119,21 @@ def test_facebook_short_titles_are_gm_trucks():
 
 
 def test_cap_detection_and_follow_up_pages():
-    from trans_scout.collectors.facebook import DEAL_SEARCHES, MARKET_SEARCHES, next_page, real_count
+    from trans_scout.collectors.facebook import DEAL_SEARCHES, MARKET_SEARCHES, next_page, true_count
     band = DEAL_SEARCHES[1]                                   # chevrolet 2007-2014 <= $6,000
-    capped = list(range(200, 1700, 15))                       # 100 true results up to $1,685 ...
-    restart = [200, 250, 300]                                 # ... then Facebook starts over
-    assert real_count(capped + restart) == 100
-    nxt = next_page(band, capped + restart)
+    chevy = ["2010 Chevrolet tahoe"] * 100
+    other = ["2009 Ford f-150", "2011 Honda civic", "2008 Toyota tacoma", "2012 Dodge ram"] * 5
+    prices = list(range(200, 1700, 15))                       # 100 true results up to $1,685 ...
+    assert true_count(chevy + other, prices + [200] * 20, band.make_words, 200) == 100   # ... then other makes
+    nxt = next_page(band, chevy + other, prices + [200] * 20)
     assert nxt.min_price == 1685 and nxt.max_price == band.max_price and nxt.min_year == band.min_year
-    assert next_page(band, list(range(200, 900, 20)) + restart) is None       # under the cap: band covered
-    assert next_page(band, list(range(5000, 6100, 10))) is None               # reached the band's top
-    assert next_page(MARKET_SEARCHES[0], capped) is None                      # newest-first: no paging
+    # a follow-up page: Facebook's filler starts over at the page's own minimum price, still Chevys mixed in
+    page2 = list(range(1685, 2700, 10))[:100] + [1685] * 20
+    assert true_count(chevy + ["2010 Chevrolet malibu"] * 20, page2, band.make_words, 1685) == 100
+    # a pinned card at the top doesn't end the results or set the next price
+    pinned = [9000] + list(range(200, 1690, 15))
+    assert true_count(["2018 Chevrolet silverado"] + chevy, pinned, band.make_words, 200) == 101
+    assert next_page(band, ["x Chevrolet"] * 101, pinned).min_price == pinned[-1]
+    assert next_page(band, chevy[:40] + other, list(range(200, 600, 10)) + [200] * 20) is None   # band covered
+    assert next_page(band, chevy, list(range(5010, 6010, 10))) is None                          # reached the top
+    assert next_page(MARKET_SEARCHES[0], chevy, prices) is None                                  # newest-first

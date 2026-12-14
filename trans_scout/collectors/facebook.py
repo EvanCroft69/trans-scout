@@ -39,7 +39,7 @@ class Search:
     max_price: int = 40000
     min_price: int = 200
     sort: str = "price_ascend"
-    scrolls: int = 30                # upper bound; a search stops earlier at its end or at Facebook's padding
+    scrolls: int = 8                 # upper bound per page (~100 true results need ~4); stops earlier at their end
 
     def url(self) -> str:
         common = f"minPrice={self.min_price}&maxPrice={self.max_price}&radius={RADIUS_KM}&sortBy={self.sort}&exact=false"
@@ -75,8 +75,8 @@ DEAL_SEARCHES = tuple(Search("deal", make, lo, hi, cap) for make, bands in DEAL_
                       for lo, hi, cap in bands)
 
 MARKET_SEARCHES = (
-    Search("market", "chevrolet", 1999, 2021, 40000, sort="creation_time_descend", scrolls=40),
-    Search("market", "gmc", 1999, 2021, 40000, sort="creation_time_descend", scrolls=40),
+    Search("market", "chevrolet", 1999, 2021, 40000, sort="creation_time_descend", scrolls=10),
+    Search("market", "gmc", 1999, 2021, 40000, sort="creation_time_descend", scrolls=10),
     Search("market", "cadillac", 2002, 2014, 40000, sort="creation_time_descend", scrolls=12),
     Search("market", "pontiac", 2008, 2009, 40000, sort="creation_time_descend", scrolls=6),
 )
@@ -94,29 +94,34 @@ def plan_searches() -> list[Search]:
 
 
 REAL_CAP = 90          # Facebook returns ~100 true results per search; this many means the search was cut short
-MAX_PAGES_PER_BAND = 8
+MAX_PAGES_PER_BAND = 12
 
 
-def real_count(prices: list[int | None]) -> int:
-    """Cheapest-first results: how many cards come before Facebook starts over at a low price with
-    'other results' (the true results ran out or hit Facebook's ~100 cap)."""
-    top = 0
+def true_count(titles: list[str], prices: list[int | None], make_words: tuple[str, ...], floor: int) -> int:
+    """How many leading cards are the search's own results. Facebook returns ~100, then fills the page with other
+    vehicles starting over at the search's minimum price. The end is where the make stops matching (8 of the next
+    10 cards are another make) or the price falls back to the floor after having climbed. A single pinned card
+    at the top is ignored."""
+    low = [t.lower() for t in titles]
+    is_make = [not make_words or any(w in t for w in make_words) for t in low]
+    top = floor
     for i, p in enumerate(prices):
-        if p is None:
-            continue
-        if top >= 1000 and p < 0.6 * top:
+        if make_words and i >= 10 and not is_make[i] and sum(not m for m in is_make[i:i + 10]) >= 8:
             return i
-        top = max(top, p)
+        if i >= 20 and p is not None and top > floor * 1.1 + 100 and p <= floor * 1.03 + 50:
+            return i
+        if p is not None and i >= 1:
+            top = max(top, p)
     return len(prices)
 
 
-def next_page(search: Search, prices: list[int | None]) -> Search | None:
+def next_page(search: Search, titles: list[str], prices: list[int | None]) -> Search | None:
     """The follow-up search when a cheapest-first search was cut off by the cap: same band, starting at the
-    highest price reached. None when the band is fully covered."""
+    last price the true results reached. None when the band is fully covered."""
     if search.sort != "price_ascend" or search.kind != "deal":
         return None
-    n = real_count(prices)
-    reached = max((p for p in prices[:n] if p is not None), default=0)
+    n = true_count(titles, prices, search.make_words, search.min_price)
+    reached = next((p for p in reversed(prices[:n]) if p is not None), 0)
     if n < REAL_CAP or reached >= search.max_price or reached <= search.min_price:
         return None
     return replace(search, min_price=reached)
@@ -261,10 +266,10 @@ class FacebookCollector:
                     found[card.source_id] = card
                     titles.append(card.title)
                     prices.append(card.price)
-            if search.sort == "price_ascend" and real_count(prices) < len(prices) - 10:
+            if true_count(titles, prices, search.make_words, search.min_price) < len(prices) - 10:
                 why = "true results ended"
                 break
-            if search.sort != "price_ascend" and padded(titles, search.make_words):
+            if padded(titles, search.make_words):
                 why = "past the make's results"
                 break
             stalls = stalls + 1 if len(found) == before and n else 0
@@ -335,7 +340,7 @@ class FacebookCollector:
             if empty >= self.empty_streak:
                 raise BotCheck(f"{empty} searches in a row returned nothing (quiet throttling?)")
             log.info("facebook: %s: %d cards, %d in scope", search.label, len(found), sum(map(is_candidate, found)))
-            nxt = next_page(search, [c.price for c in found])
+            nxt = next_page(search, [c.title for c in found], [c.price for c in found])
             band = (search.target, search.min_year)
             if nxt and pages.get(band, 1) < MAX_PAGES_PER_BAND:
                 pages[band] = pages.get(band, 1) + 1
