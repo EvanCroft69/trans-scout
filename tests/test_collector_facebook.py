@@ -76,3 +76,15 @@ def test_unchanged_known_cards_not_reopened():
     cards = [_card("b", "2008 Chevrolet Tahoe", 1500)]
     picked, rest = pick_for_detail(cards, lambda sid: 1500, {"GMT900": 6000}, budget=3)
     assert picked == [] and len(rest) == 1
+
+
+@pytest.mark.parametrize("title, ok", [
+    ("2007 Chevrolet tahoe LS", True),
+    ("2000–2006 Chevy Tahoe / GMC Yukon 3rd Row Cloth Seats – Black (Pair).", False),
+    ("2013 Silverado transmission 6l80 4x4", False),
+    ("2011 Chevy Silverado wheels and tires", False),
+    ("2008 GMC Yukon Denali", True),
+])
+def test_parts_titles_filtered(title, ok):
+    from trans_scout.models import Listing, Source
+    assert is_candidate(Listing(Source.FACEBOOK, "1", "u", title, 500, year=int(title[:4]))) is ok

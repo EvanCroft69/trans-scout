@@ -80,9 +80,18 @@ def parse_card(href: str, text: str) -> Listing | None:
                    mileage=mileage, location=location)
 
 
+PARTS_WORDS = re.compile(
+    r"\b(seats?|wheels?|rims?|tires?|parts?|part out|engine|motor|transmission|trans|doors?|tailgate|bumper|"
+    r"headlights?|taillights?|grille|hood|mirrors?|radiator|seat covers?|floor mats?|running boards?|"
+    r"tonneau|cover|rack|hitch|camper shell|shell|lift kit|leveling kit|exhaust|intake|console|dash)\b", re.I)
+YEAR_RANGE = re.compile(r"(?:19|20)\d\d\s*[-–]\s*(?:19|20)?\d\d")
+
+
 def is_candidate(card: Listing) -> bool:
     """Whole vehicles of a model we buy; parts ads and other makes are skipped before any detail view."""
-    return card.year is not None and normalize_model(card.title) is not None
+    if card.year is None or normalize_model(card.title) is None:
+        return False
+    return not (PARTS_WORDS.search(card.title) or YEAR_RANGE.search(card.title))
 
 
 def price_ratio(card: Listing, baselines: dict[str, int]) -> float | None:
