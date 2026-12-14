@@ -36,8 +36,12 @@ class Search:
     min_price: int = 400
     sort: str = "price_ascend"        # deal searches: cheapest first
     scrolls: int = 3
+    vehicles_only: bool = True        # False = regular Marketplace (sellers sometimes post trucks there)
 
     def url(self) -> str:
+        if not self.vehicles_only:
+            return (f"{BASE}/marketplace/{CITY}/search?query={quote(self.query)}&minPrice={self.min_price}"
+                    f"&maxPrice={self.max_price}&radius={RADIUS_KM}&sortBy={self.sort}&exact=false")
         return (f"{BASE}/marketplace/{CITY}/vehicles?query={quote(self.query)}&minPrice={self.min_price}"
                 f"&maxPrice={self.max_price}&minYear={self.min_year}&maxYear={self.max_year}"
                 f"&radius={RADIUS_KM}&sortBy={self.sort}&exact=false")
@@ -63,9 +67,24 @@ def market_search(model: str, deep: bool) -> Search:
     return Search(model, 1999, 2020, 40000, min_price=400, sort="creation_time_descend", scrolls=8 if deep else 2)
 
 
+# Regular Marketplace (not the Vehicles category): problem keywords, newest first. Parts ads are dropped by
+# is_candidate + the deal filter; the AI is told the listing was posted as a general item.
+GENERAL_QUERIES = ("silverado needs transmission", "tahoe needs transmission", "sierra transmission",
+                   "suburban transmission", "yukon transmission", "silverado lifter tick", "tahoe lifter",
+                   "chevy truck mechanic special", "silverado runs but", "tahoe slipping")
+GENERAL_PER_SCAN = 3
+_general_rotation = itertools.cycle(GENERAL_QUERIES)
+
+
+def general_search(query: str) -> Search:
+    return Search(query, 0, 0, 12000, min_price=400, sort="creation_time_descend", scrolls=2, vehicles_only=False)
+
+
 def plan_searches(deep_market: bool) -> list[Search]:
     models = MARKET_MODELS if deep_market else [next(_market_rotation) for _ in range(MARKET_PER_SCAN)]
-    return list(DEAL_SEARCHES) + [market_search(m, deep_market) for m in models]
+    general = GENERAL_QUERIES if deep_market else [next(_general_rotation) for _ in range(GENERAL_PER_SCAN)]
+    return (list(DEAL_SEARCHES) + [general_search(q) for q in general]
+            + [market_search(m, deep_market) for m in models])
 
 
 _DEEP_MARK = Path(__file__).resolve().parents[2] / "data" / "facebook_deep_market.txt"
@@ -164,8 +183,9 @@ def parse_detail(text: str, card: Listing, photos: tuple[str, ...]) -> Listing:
     lines = [l.strip() for l in text.split("\n") if l.strip()]
     description = _description(lines)
     if "About this vehicle" not in lines:
-        # Posted outside the Vehicles category: usually parts. Tell the AI.
-        description = "[Posted as a general item, not as a vehicle]\n" + description
+        # Posted outside the Vehicles category: could be a whole vehicle or just parts. Tell the AI.
+        description = ("[Posted in Marketplace's general category, not Vehicles: decide from the text whether "
+                       "this is a whole vehicle for sale or only parts]\n" + description)
     driven = next((l for l in lines if l.startswith("Driven ")), None)
     title_line = next((l.lower() for l in lines if l.lower().endswith("title") and len(l) < 30), "")
     title_status = next((t for t in ("salvage", "rebuilt", "clean") if t in title_line), None)

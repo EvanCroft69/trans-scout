@@ -63,7 +63,7 @@ def test_detail_general_item_layout_and_title_kept():
     card = Listing(Source.FACEBOOK, "21", "u", "2004 GMC Sierra 1500 4x4", 500, year=2004)
     full = parse_detail((FIX / "detail_nodesc.txt").read_text(), card, ())
     assert full.title == "2004 GMC Sierra 1500 4x4"
-    assert full.description.startswith("[Posted as a general item, not as a vehicle]")
+    assert full.description.startswith("[Posted in Marketplace's general category")
     assert "front fender" in full.description
     assert "Seller information" not in full.description
 
@@ -97,3 +97,10 @@ def test_searches_use_vehicle_category_filters():
 def test_absurd_price_is_dropped():
     c = parse_card("/marketplace/item/5/", "$123,456,789,012\n2010 Chevrolet Silverado 1500\nProvo, UT")
     assert c is not None and c.price is None
+
+
+def test_general_marketplace_searches_included():
+    from trans_scout.collectors.facebook import general_search, plan_searches
+    url = general_search("tahoe needs transmission").url()
+    assert "/marketplace/saltlakecity/search?" in url and "minYear" not in url and "radius=644" in url
+    assert any(not s.vehicles_only for s in plan_searches(False))
