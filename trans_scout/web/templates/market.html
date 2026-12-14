@@ -1,0 +1,31 @@
+{% extends "base.html" %}{% block body %}
+{% if not m %}<p class="empty">No scans yet. The first one shows up here when it finishes.</p>{% else %}
+<p class="count">Last scan {{ m.at[:16].replace('T', ' ') }} UTC · {{ m.source|capitalize }} · 400 mi</p>
+<section class="box stats">
+  <div><b>{{ m.totals.active }}</b><span>for sale</span></div>
+  <div><b>{{ m.totals.new_24h }}</b><span>new 24h</span></div>
+  <div><b>{{ m.totals.gone_7d }}</b><span>gone 7d</span></div>
+  <div><b>{{ m.totals.failed }}</b><span>failed</span></div>
+  <div><b>{{ m.totals.leads }}</b><span>leads</span></div>
+</section>
+<section class="box">
+  <h2>By model</h2>
+  <table class="nums mkt">
+    <tr><th>Model</th><th>For sale</th><th>Low 10%</th><th>Median</th><th>Failed</th></tr>
+    {% for r in m.rows %}<tr>
+      <td>{{ r.model|title }}<br><span class="muted small">{{ r.platform }} · {{ r.read }} read · {{ r.new_24h }} new</span></td>
+      <td>{{ r.active }}</td><td>{{ r.p10|money }}</td><td>{{ r.median|money }}</td>
+      <td>{{ r.failed }}{% if r.leads %} <span class="b fail">{{ r.leads }} lead{{ 's' if r.leads > 1 }}</span>{% endif %}</td>
+    </tr>{% endfor %}
+  </table>
+  <p class="muted small">Prices are asking prices of everything listed. "Read" = listings the AI has read; each one is read once, cheapest-for-its-model first.</p>
+</section>
+<section class="box">
+  <h2>Every scan</h2>
+  <table class="nums">
+    <tr><th>When (UTC)</th><th>For sale</th><th>New 24h</th><th>Read</th><th>Leads</th></tr>
+    {% for h in history %}<tr><td>{{ h.at[5:16].replace('T', ' ') }}</td><td>{{ h.active }}</td><td>{{ h.new_24h }}</td>
+      <td>{{ h.opened }}</td><td>{{ h.leads }}</td></tr>{% endfor %}
+  </table>
+</section>
+{% endif %}{% endblock %}

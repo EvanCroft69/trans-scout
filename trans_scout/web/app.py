@@ -162,6 +162,17 @@ def goals(request: Request):
         "tab": "goals", "month": month})
 
 
+@app.get("/market", response_class=HTMLResponse)
+def market_view(request: Request):
+    with db.session() as conn:
+        scans = db.recent_scans(conn, 30)
+    latest = json.loads(scans[0]["market"]) if scans else None
+    history = [{"at": r["finished_at"], "site": r["site"], **json.loads(r["market"])["totals"],
+                "opened": json.loads(r["run_stats"]).get("analyzed", 0)} for r in scans]
+    return templates.TemplateResponse(request, "market.html", {
+        "m": latest, "history": history, "tab": "market"})
+
+
 @app.get("/manifest.webmanifest")
 def manifest():
     return FileResponse(HERE / "static" / "manifest.webmanifest", media_type="application/manifest+json")

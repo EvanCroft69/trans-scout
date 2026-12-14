@@ -5,7 +5,7 @@ import asyncio
 import logging
 from typing import Any, Mapping
 
-from trans_scout import geo, pipeline
+from trans_scout import geo, market, pipeline
 from trans_scout.collectors.base import BotCheck, Collector, browser, first_page
 from trans_scout.models import Listing
 from trans_scout.storage import db
@@ -48,6 +48,8 @@ def store_and_analyze(name: str, listings: list[Listing], cfg: Mapping[str, Any]
         db.expire_stale(conn, name)
         conn.commit()
         stats.update(pipeline.run(conn, cfg, limit=200))
+        db.save_scan(conn, name, stats, market.snapshot(conn, name))
+        conn.commit()
         return stats
     finally:
         conn.close()

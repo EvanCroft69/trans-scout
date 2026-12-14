@@ -67,6 +67,16 @@ _MIGRATIONS = [
     """
     ALTER TABLE listings ADD COLUMN notified_at TEXT;
     """,
+    # v4
+    """
+    CREATE TABLE scans (
+        id INTEGER PRIMARY KEY,
+        site TEXT NOT NULL,
+        finished_at TEXT NOT NULL,
+        run_stats TEXT NOT NULL,
+        market TEXT NOT NULL
+    );
+    """,
 ]
 
 
@@ -312,3 +322,19 @@ def unnotified_targets(conn: sqlite3.Connection) -> list[sqlite3.Row]:
 
 def mark_notified(conn: sqlite3.Connection, listing_id: int) -> None:
     conn.execute("UPDATE listings SET notified_at=? WHERE id=?", (now(), listing_id))
+
+
+# ---------------- scans / market ----------------
+def market_rows(conn: sqlite3.Connection, source: str) -> list[sqlite3.Row]:
+    return conn.execute(
+        "SELECT id, title, year, price, mileage, active, first_seen, last_seen, removed_at, description, "
+        "analysis, is_target, road_miles FROM listings WHERE source=?", (source,)).fetchall()
+
+
+def save_scan(conn: sqlite3.Connection, site: str, run_stats: dict, market: dict) -> None:
+    conn.execute("INSERT INTO scans (site, finished_at, run_stats, market) VALUES (?,?,?,?)",
+                 (site, now(), json.dumps(run_stats), json.dumps(market)))
+
+
+def recent_scans(conn: sqlite3.Connection, limit: int = 30) -> list[sqlite3.Row]:
+    return conn.execute("SELECT * FROM scans ORDER BY id DESC LIMIT ?", (limit,)).fetchall()

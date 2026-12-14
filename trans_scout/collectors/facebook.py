@@ -24,15 +24,16 @@ BASE = "https://www.facebook.com"
 CITY = "saltlakecity"          # FB's area slug nearest Eagle Mountain
 RADIUS_KM = 644                # 400 mi
 
-# (query, max price). In-scope models only; the price cap keeps it to vehicles priced like they have a problem.
+# One search per in-scope model, every run, up to the price of a nice fixed truck: this captures the
+# whole local market for these models (for price stats and comps), not just the obvious problem ads.
 QUERIES = (
-    ("silverado", 10000), ("tahoe", 10000), ("sierra", 10000), ("suburban", 10000), ("yukon", 10000),
-    ("silverado", 6000), ("avalanche", 8000), ("escalade", 10000), ("tahoe", 6000), ("silverado 2500", 12000),
-    ("express van", 8000), ("camaro ss", 12000), ("corvette", 15000), ("g8", 10000), ("sierra", 6000),
+    ("silverado", 25000), ("sierra", 25000), ("tahoe", 25000), ("suburban", 25000), ("yukon", 25000),
+    ("avalanche", 20000), ("escalade", 25000), ("silverado 2500", 25000), ("sierra 2500", 25000),
+    ("express van", 20000), ("savana", 20000), ("camaro", 25000), ("corvette", 30000), ("pontiac g8", 20000),
 )
-QUERIES_PER_RUN = 3
-MAX_DETAIL_PER_RUN = 8
-MAX_PRICE_RATIO = 0.9        # skip cards priced at/above ~90% of a typical fixed value: likely running fine
+QUERIES_PER_RUN = len(QUERIES)
+MAX_SCROLLS = 6               # keep scrolling while new cards keep appearing
+MAX_DETAIL_PER_RUN = 10       # listings read per run; each listing is read once, ever
 _rotation = itertools.cycle(QUERIES)
 
 CARD_JS = """() => [...new Set([...document.querySelectorAll('a[href*="/marketplace/item/"]')])]
@@ -113,7 +114,7 @@ def pick_for_detail(cards: list[Listing], known: Callable[[str], int | None],
         ratio = price_ratio(c, baselines)
         old = known(c.source_id)
         unchanged = old is not None and old == c.price
-        if ratio is None or ratio > MAX_PRICE_RATIO or unchanged:
+        if ratio is None or unchanged:
             rest.append(c)
         else:
             scored.append((ratio, c))
@@ -175,9 +176,14 @@ class FacebookCollector:
         await page.goto(search_url(query, max_price), wait_until="domcontentloaded", timeout=45000)
         await pause(5, 9)
         await self._text(page)
-        for _ in range(2):
-            await page.mouse.wheel(0, 2500)
+        seen = 0
+        for _ in range(MAX_SCROLLS):
+            await page.mouse.wheel(0, 3000)
             await pause(2, 4)
+            count = await page.evaluate("() => document.querySelectorAll('a[href*=\"/marketplace/item/\"]').length")
+            if count == seen:
+                break
+            seen = count
         cards = [parse_card(h, t) for h, t in await page.evaluate(CARD_JS)]
         return [c for c in cards if c is not None]
 
