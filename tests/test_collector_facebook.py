@@ -51,33 +51,6 @@ def test_checkpoint_detected():
         check_blocked("You're Temporarily Blocked", "https://www.facebook.com/marketplace/")
 
 
-def _card(sid, title, price):
-    from trans_scout.models import Listing, Source
-    return Listing(Source.FACEBOOK, sid, f"u{sid}", title, price, year=int(title[:4]))
-
-
-def test_cheapest_for_model_opened_first_and_out_of_scope_skipped():
-    from trans_scout.collectors.facebook import pick_for_detail
-    base = {"GMT800": 4000, "GMT900": 6000, "K2XX": 11000}
-    cards = [
-        _card("a", "2012 Chevrolet Silverado 1500", 5000),   # 0.83
-        _card("b", "2008 Chevrolet Tahoe", 1500),            # 0.25
-        _card("c", "2017 Chevrolet Silverado 1500", 4000),   # 0.36 (K2XX)
-        _card("d", "2011 Chevrolet Silverado 1500", 9000),   # 1.5 -> skipped, likely running
-        _card("e", "2005 Chevrolet Tahoe", 1200),            # 0.30
-    ]
-    picked, rest = pick_for_detail(cards, lambda sid: None, base, budget=3)
-    assert [c.source_id for c in picked] == ["b", "e", "c"]
-    assert {c.source_id for c in rest} == {"a", "d"}
-
-
-def test_unchanged_known_cards_not_reopened():
-    from trans_scout.collectors.facebook import pick_for_detail
-    cards = [_card("b", "2008 Chevrolet Tahoe", 1500)]
-    picked, rest = pick_for_detail(cards, lambda sid: 1500, {"GMT900": 6000}, budget=3)
-    assert picked == [] and len(rest) == 1
-
-
 @pytest.mark.parametrize("title, ok", [
     ("2007 Chevrolet tahoe LS", True),
     ("2000–2006 Chevy Tahoe / GMC Yukon 3rd Row Cloth Seats – Black (Pair).", False),

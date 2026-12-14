@@ -1,6 +1,6 @@
 """Command line: python -m trans_scout <command>
 
-  collect ksl|facebook   one collection run (browse, store, analyze)
+  collect facebook [--cards-only]   one scan (whole-market search, read the best deals, analyze)
   analyze                analyze stored listings that haven't been read yet
   login ksl|facebook     open the bot's browser so you can log in / clear a bot check
   serve                  start the phone web app
@@ -25,7 +25,7 @@ def main(argv: list[str]) -> int:
     cfg = settings()
     if cmd == "collect" and args:
         from trans_scout.collect import run_collector
-        print(json.dumps(asyncio.run(run_collector(args[0], cfg))))
+        print(json.dumps(asyncio.run(run_collector(args[0], cfg, read="--cards-only" not in args))))
     elif cmd == "analyze":
         from trans_scout import pipeline
         from trans_scout.storage import db

@@ -10,12 +10,11 @@ from __future__ import annotations
 import itertools
 import logging
 import re
-from typing import Callable
 from urllib.parse import quote
 
 from playwright.async_api import Page
 
-from trans_scout.analysis.fitment import normalize_model, table
+from trans_scout.analysis.fitment import normalize_model
 from trans_scout.collectors.base import BotCheck, pause
 from trans_scout.models import Listing, Source
 
@@ -93,34 +92,6 @@ def is_candidate(card: Listing) -> bool:
     if card.year is None or normalize_model(card.title) is None:
         return False
     return not (PARTS_WORDS.search(card.title) or YEAR_RANGE.search(card.title))
-
-
-def price_ratio(card: Listing, baselines: dict[str, int]) -> float | None:
-    """Asking price / typical fixed value for the card's platform. Low = likely a problem vehicle.
-    None when the vehicle is out of scope (no fitment, or a transmission we don't do and no AFM)."""
-    model = normalize_model(card.title)
-    f = table().lookup(model, card.year, None)
-    if f is None or (f.trans == "none" and f.afm == "false") or card.price is None:
-        return None
-    return card.price / baselines.get(f.platform, 6000)
-
-
-def pick_for_detail(cards: list[Listing], known: Callable[[str], int | None],
-                    baselines: dict[str, int], budget: int) -> tuple[list[Listing], list[Listing]]:
-    """Split cards into (open now, store card only). New or re-priced in-scope cards, cheapest-for-model first."""
-    scored = []
-    rest = []
-    for c in cards:
-        ratio = price_ratio(c, baselines)
-        old = known(c.source_id)
-        unchanged = old is not None and old == c.price
-        if ratio is None or unchanged:
-            rest.append(c)
-        else:
-            scored.append((ratio, c))
-    scored.sort(key=lambda rc: rc[0])
-    picked = [c for _, c in scored[:budget]]
-    return picked, rest + [c for _, c in scored[budget:]]
 
 
 _END_MARKERS = ("See more", "See less", "Seller information", "Seller details")
@@ -203,23 +174,22 @@ class FacebookCollector:
                  .filter(i => i.naturalWidth >= 400).map(i => i.src))]"""))
         return parse_detail(text, card, photos)
 
-    def __init__(self, baselines: dict[str, int] | None = None):
-        if baselines is None:
-            from trans_scout.config import settings
-            baselines = dict(settings()["valuation"]["baseline_fast_sale"])
-        self.baselines = baselines
-
-    async def collect(self, page: Page, known: Callable[[str], int | None]) -> list[Listing]:
+    async def search(self, page: Page) -> list[Listing]:
+        """Phase 1: every in-scope search card from every model search (the whole market)."""
         cards: dict[str, Listing] = {}
-        for _ in range(QUERIES_PER_RUN):
+        for i in range(QUERIES_PER_RUN):
             query, max_price = next(_rotation)
             for card in await self._search(page, query, max_price):
                 if is_candidate(card):
                     cards.setdefault(card.source_id, card)
-            await pause(20, 45)
-        picked, rest = pick_for_detail(list(cards.values()), known, self.baselines, MAX_DETAIL_PER_RUN)
-        log.info("facebook: %d in-scope cards, opening %d", len(cards), len(picked))
-        results = list(rest)
+            if i < QUERIES_PER_RUN - 1:
+                await pause(15, 35)
+        log.info("facebook: %d in-scope cards", len(cards))
+        return list(cards.values())
+
+    async def read(self, page: Page, picked: list[Listing]) -> list[Listing]:
+        """Phase 2: open the chosen listings, slowly."""
+        results = []
         for card in picked:
             await pause(20, 60)       # long, random gaps between listing views
             try:
@@ -228,5 +198,4 @@ class FacebookCollector:
                 raise
             except Exception as exc:
                 log.warning("facebook detail failed %s: %s", card.url, exc)
-                results.append(card)
         return results

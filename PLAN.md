@@ -277,3 +277,19 @@ Main rules:
 ## Logins for the bot
 The bot runs its own browser (Playwright, a separate profile in data/browser-profiles/), not the user's everyday
 Chrome. During setup the bot opens that browser and the user logs into KSL and Facebook there once; the session is then saved.
+
+## Scan strategy v2 (2026-12-14, after "the bot is clicking on stupid listings")
+Every scan:
+1. **Whole market:** search all 14 in-scope models up to $25-30k within 400 mi, store every card
+   (price, year, miles, city). This feeds the Market tab and the resale estimate.
+2. **Realistic resale** (`pricing/market_value.py`): pool twins (Silverado=Sierra, Tahoe=Yukon, Suburban=Yukon XL,
+   all HDs, all vans); same year +/-2 (widens to +/-4), same mileage +/-40k when known; drop asks under 40% of
+   the group median (broken/parts); take the 25th percentile = undercuts ~75% of similar trucks, sells in weeks.
+   Falls back to the platform baseline only when fewer than 4 comps.
+3. **Deal filter** (`pricing/deal_filter.py`) decides what gets opened. Skips: placeholder prices (< $400),
+   WANTED / we buy / parting out / rentals, over 400 road miles (ABSOLUTE cap; unknown distance is priced as 400),
+   and anything asking more than 60% of its realistic fixed value (priced like a runner).
+4. **Read the best 10** by profit-at-asking-price (fixed value − $1,500 − fuel − $150 − ask). Each listing is read
+   once unless its price changes.
+5. AI reads + photo grade, valuation, alerts, then a market snapshot is saved.
+Tuning knobs: `[market_value]` and `[deal_filter]` in settings.toml.

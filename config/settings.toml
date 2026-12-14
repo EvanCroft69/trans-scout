@@ -4,7 +4,7 @@
 name = "Eagle Mountain, UT"
 lat = 40.314
 lon = -112.010
-radius_mi = 400
+radius_mi = 400             # absolute cap: road miles, enforced in deal_filter + pipeline
 road_factor = 1.25          # road miles ~= straight-line miles x this (fallback when no routing)
 
 [repair]                    # cost per failure, transport NOT included
@@ -30,6 +30,19 @@ target_multiple = 2.0       # target profit = this x min profit
 target_min_pct_of_walk = 0.50  # target never below this share of walk_away
 opening_pct_of_target = 0.70
 opening_floor = 500
+
+[market_value]              # realistic resale from live asking prices (pricing/market_value.py)
+sell_percentile = 25        # undercut ~75% of similar trucks so it sells within weeks
+outlier_floor = 0.40        # asking prices under 40% of the group median are treated as broken/parts
+min_comps = 4
+mileage_band = 40000
+days = 60                   # only listings seen in the last 60 days count
+
+[deal_filter]               # which listings are worth opening (collectors pick from search cards)
+max_price_ratio = 0.60      # asking / realistic fixed value; above this it's priced like a runner
+min_price = 400             # $1, $100, $123 placeholders are not real prices
+max_road_miles = 400        # ABSOLUTE cap
+assumed_repair = 1500       # worst case before the AI has read the listing
 
 [valuation]
 comp_percentile = 10        # fast_sale = this percentile of private-party running comps

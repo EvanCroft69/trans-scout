@@ -69,14 +69,13 @@ def test_comps_drive_fast_sale(conn):
     pipeline.evaluate(conn, row, CFG, analyze=fake(Analysis(trans_failure=Verdict.YES, grade="B", title_status="clean")))
     import json
     v = json.loads(db.get_listing(conn, row["id"])["valuation"])
-    assert v["comps_used"] == 4 and v["fast_sale"] == 9150
+    # Market rows include the $2,500 truck itself; it is dropped as a broken outlier. p25 of 9000..11000.
+    assert v["comps_used"] == 4 and v["fast_sale"] == 9375
 
 
 def test_fast_sale_grade_relative_to_b():
-    from trans_scout.models import Fitment
-    f = Fitment("GMT900", "6L80E", "true")
-    assert pipeline.fast_sale_value([], f, Analysis(grade="B", title_status="clean"), CFG) == (6000, 0)
-    assert pipeline.fast_sale_value([], f, Analysis(grade="D", title_status="salvage"), CFG)[0] == round(6000 * 0.70 / 0.92 * 0.70)
+    assert pipeline.fast_sale_value(6000, 0, Analysis(grade="B", title_status="clean"), CFG) == (6000, 0)
+    assert pipeline.fast_sale_value(6000, 0, Analysis(grade="D", title_status="salvage"), CFG)[0] == round(6000 * 0.70 / 0.92 * 0.70)
 
 
 def test_unknown_location_assumes_far_edge(conn):
@@ -84,7 +83,7 @@ def test_unknown_location_assumes_far_edge(conn):
     pipeline.evaluate(conn, row, CFG, analyze=fake(Analysis(trans_failure=Verdict.YES, grade="B", title_status="clean")))
     import json
     v = json.loads(db.get_listing(conn, row["id"])["valuation"])
-    assert v["transport"] == 438   # 500 road mi x 2 / 8 mpg x $3.50
+    assert v["transport"] == 350   # the 400 road-mile cap x 2 / 8 mpg x $3.50
 
 
 def test_llm_outage_stops_batch(conn):

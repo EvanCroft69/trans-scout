@@ -11,7 +11,7 @@ from trans_scout.analysis import fitment as fit
 from trans_scout.analysis import reader
 from trans_scout.analysis.llm import LLMError
 from trans_scout.models import Analysis, Fitment, Listing, Source, Valuation, Verdict
-from trans_scout.pricing.comps import matching_prices, percentile
+from trans_scout.pricing.market_value import comp_group, estimate_fixed_value
 from trans_scout.pricing.valuation import road_miles, valuate
 from trans_scout.storage import db
 
@@ -30,17 +30,41 @@ def row_to_listing(row: sqlite3.Row) -> Listing:
     )
 
 
-def fast_sale_value(prices: list[int], fitment: Fitment, analysis: Analysis, cfg: Mapping[str, Any]) -> tuple[int, int]:
-    """(fast_sale, comps_used). Falls back to the platform baseline when comps are thin."""
+class MarketValues:
+    """Realistic fixed values from every priced listing seen in the last N days (loaded once per batch)."""
+
+    def __init__(self, conn: sqlite3.Connection, cfg: Mapping[str, Any]):
+        self.cfg = cfg
+        self.rows = []
+        for r in db.market_comp_rows(conn, days=cfg["market_value"]["days"]):
+            model = r["model"] or fit.normalize_model(r["title"])
+            self.rows.append({"group": comp_group(model), "year": r["year"], "mileage": r["mileage"],
+                              "price": r["price"]})
+
+    def fixed_value(self, title: str, year: int | None, mileage: int | None) -> tuple[int | None, int]:
+        """(value, comps). Falls back to the platform baseline when the market is thin."""
+        model = fit.normalize_model(title)
+        value, n = estimate_fixed_value(self.rows, model, year, mileage, self.cfg)
+        if value is None:
+            f = fit.table().lookup(model, year, None)
+            if f is not None:
+                value = self.cfg["valuation"]["baseline_fast_sale"].get(f.platform)
+        return value, n
+
+
+def miles_for(row: Any, cfg: Mapping[str, Any]) -> float | None:
+    if row["lat"] is None or row["lon"] is None:
+        return None
+    return road_miles(row["lat"], row["lon"], cfg)
+
+
+def fast_sale_value(base: int, n: int, analysis: Analysis, cfg: Mapping[str, Any]) -> tuple[int, int]:
+    """Adjust the market value for title and photo grade. Returns (fast_sale, comps_used)."""
     v = cfg["valuation"]
-    if len(prices) >= v["min_comps"]:
-        base = percentile(prices, v["comp_percentile"])
-    else:
-        base = v["baseline_fast_sale"].get(fitment.platform, 5000)
     title = v["title_pct"].get(analysis.title_status, v["title_pct"]["unknown"])
     # Comps and baselines describe a typical (grade B) vehicle, so grade is applied relative to B.
     grade = v["grade_pct"].get(analysis.grade, v["grade_pct"]["C"]) / v["grade_pct"]["B"]
-    return round(base * grade * title), len(prices)
+    return round(base * grade * title), n
 
 
 def is_target(listing: Listing, fitment: Fitment | None, analysis: Analysis, valuation: Valuation | None,
@@ -51,11 +75,12 @@ def is_target(listing: Listing, fitment: Fitment | None, analysis: Analysis, val
     afm_hit = analysis.afm_failure in FAILED and fitment.afm != "false"
     if not (trans_hit or afm_hit):
         return False
-    return miles is None or miles <= cfg["home"]["radius_mi"] * cfg["home"]["road_factor"]
+    return miles is None or miles <= cfg["deal_filter"]["max_road_miles"]   # absolute cap
 
 
 def evaluate(conn: sqlite3.Connection, row: sqlite3.Row, cfg: Mapping[str, Any],
-             analyze: Callable[..., tuple[Analysis, bool]] | None = None) -> bool:
+             analyze: Callable[..., tuple[Analysis, bool]] | None = None,
+             values: MarketValues | None = None) -> bool:
     """Analyze and value one stored listing. Returns True if it became a target lead."""
     listing = row_to_listing(row)
     model = listing.model or fit.normalize_model(listing.title)
@@ -77,15 +102,15 @@ def evaluate(conn: sqlite3.Connection, row: sqlite3.Row, cfg: Mapping[str, Any],
         db.save_valuation(conn, row["id"], None, None, is_target=False)
         return False
 
-    if listing.lat is not None and listing.lon is not None:
-        miles = road_miles(listing.lat, listing.lon, cfg)
-    else:  # unknown location: assume the far edge of the radius so profit is not overstated
-        miles = cfg["home"]["radius_mi"] * cfg["home"]["road_factor"]
+    miles = miles_for(row, cfg)
+    if miles is None:  # unknown location: assume the cap so profit is not overstated
+        miles = float(cfg["deal_filter"]["max_road_miles"])
     valuation = None
     if analysis.trans_failure in FAILED or analysis.afm_failure in FAILED:
-        prices = matching_prices(db.running_comps(conn, model), year=listing.year, model=model,
-                                 mileage=listing.mileage, mileage_band=cfg["valuation"]["mileage_band"])
-        fast_sale, n = fast_sale_value(prices, fitment, analysis, cfg)
+        values = values or MarketValues(conn, cfg)
+        base, n = values.fixed_value(listing.title, listing.year, listing.mileage)
+        base = base or cfg["valuation"]["baseline_fast_sale"].get(fitment.platform, 5000)
+        fast_sale, n = fast_sale_value(base, n, analysis, cfg)
         valuation = valuate(fast_sale, fitment, analysis, road_miles=miles, comps_used=n, cfg=cfg)
     target = is_target(listing, fitment, analysis, valuation, miles, cfg)
     db.save_valuation(conn, row["id"], valuation, miles, is_target=target)
@@ -95,9 +120,10 @@ def evaluate(conn: sqlite3.Connection, row: sqlite3.Row, cfg: Mapping[str, Any],
 def run(conn: sqlite3.Connection, cfg: Mapping[str, Any], limit: int = 50) -> dict[str, int]:
     stats = {"analyzed": 0, "targets": 0, "errors": 0}
     llm_failures = 0
+    values = MarketValues(conn, cfg)
     for row in db.needs_analysis(conn, reader.VERSION, limit):
         try:
-            stats["targets"] += evaluate(conn, row, cfg)
+            stats["targets"] += evaluate(conn, row, cfg, values=values)
             stats["analyzed"] += 1
             llm_failures = 0
         except LLMError as exc:

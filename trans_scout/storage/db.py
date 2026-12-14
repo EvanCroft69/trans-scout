@@ -338,3 +338,14 @@ def save_scan(conn: sqlite3.Connection, site: str, run_stats: dict, market: dict
 
 def recent_scans(conn: sqlite3.Connection, limit: int = 30) -> list[sqlite3.Row]:
     return conn.execute("SELECT * FROM scans ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
+
+
+def market_comp_rows(conn: sqlite3.Connection, source: str | None = None, days: int = 60) -> list[sqlite3.Row]:
+    """Every priced listing seen recently: the raw material for realistic market values."""
+    q = ("SELECT title, model, year, mileage, price FROM listings WHERE price > 0 "
+         "AND datetime(last_seen) > datetime('now', ?)")
+    args: list[Any] = [f"-{days} days"]
+    if source:
+        q += " AND source=?"
+        args.append(source)
+    return conn.execute(q, args).fetchall()
