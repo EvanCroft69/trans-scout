@@ -100,3 +100,9 @@ def test_llm_outage_stops_batch(conn):
     with patch.object(pipeline.reader, "analyze", down):
         stats = pipeline.run(conn, CFG)
     assert stats["errors"] == 3 and len(calls) == 3
+
+
+def test_only_fully_covered_listings_count_as_sold():
+    assert pipeline.covered(2010, 5500) and pipeline.covered(2003, 3000)
+    assert not pipeline.covered(2010, 9000)          # above the 2007-2014 deal band: may just be out of view
+    assert not pipeline.covered(None, 3000)

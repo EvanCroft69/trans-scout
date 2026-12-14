@@ -30,6 +30,13 @@ def row_to_listing(row: sqlite3.Row) -> Listing:
     )
 
 
+def covered(year: int | None, price: int | None) -> bool:
+    """True when every scan sees all listings at this year and price (the cheapest-first deal bands)."""
+    from trans_scout.collectors.facebook import DEAL_BANDS
+    return bool(year and price) and any(lo <= year <= hi and price <= cap
+                                        for bands in DEAL_BANDS.values() for lo, hi, cap in bands)
+
+
 class MarketValues:
     """Realistic fixed values from every priced listing seen in the last N days (loaded once per batch)."""
 
@@ -39,8 +46,10 @@ class MarketValues:
         mv = cfg["market_value"]
         for r in db.market_comp_rows(conn, days=mv["days"]):
             model = r["model"] or fit.normalize_model(r["title"])
-            # Gone after being seen on more than one day, within the window: most likely sold.
-            sold = not r["active"] and 1 <= (r["days_seen"] or 0) <= mv["sold_window_days"]
+            # Gone after being seen on more than one day, within the window, from a price band every scan covers
+            # completely (so not just out of view): most likely sold.
+            sold = (not r["active"] and 1 <= (r["days_seen"] or 0) <= mv["sold_window_days"]
+                    and covered(r["year"], r["price"]))
             self.rows.append({"group": comp_group(model), "year": r["year"], "mileage": r["mileage"],
                               "price": r["price"], "sold": sold})
 
