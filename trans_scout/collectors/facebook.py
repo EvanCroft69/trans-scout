@@ -8,6 +8,9 @@ The local AI then reads each opened listing. Parsing works on page text, not FB'
 from __future__ import annotations
 
 import itertools
+from dataclasses import dataclass
+from datetime import date
+from pathlib import Path
 import logging
 import re
 from urllib.parse import quote
@@ -23,30 +26,70 @@ BASE = "https://www.facebook.com"
 CITY = "saltlakecity"          # FB's area slug nearest Eagle Mountain
 RADIUS_KM = 644                # 400 mi
 
-# One search per in-scope model, every run, up to the price of a nice fixed truck: this captures the
-# whole local market for these models (for price stats and comps), not just the obvious problem ads.
-QUERIES = (
-    ("silverado", 25000), ("sierra", 25000), ("tahoe", 25000), ("suburban", 25000), ("yukon", 25000),
-    ("avalanche", 20000), ("escalade", 25000), ("silverado 2500", 25000), ("sierra 2500", 25000),
-    ("express van", 20000), ("savana", 20000), ("camaro", 25000), ("corvette", 30000), ("pontiac g8", 20000),
-)
-QUERIES_PER_RUN = len(QUERIES)
-MAX_SCROLLS = 6               # keep scrolling while new cards keep appearing
+@dataclass(frozen=True)
+class Search:
+    """One Marketplace search in the Vehicles category (no parts/general items), using FB's own filters."""
+    query: str
+    min_year: int
+    max_year: int
+    max_price: int
+    min_price: int = 400
+    sort: str = "price_ascend"        # deal searches: cheapest first
+    scrolls: int = 3
+
+    def url(self) -> str:
+        return (f"{BASE}/marketplace/{CITY}/vehicles?query={quote(self.query)}&minPrice={self.min_price}"
+                f"&maxPrice={self.max_price}&minYear={self.min_year}&maxYear={self.max_year}"
+                f"&radius={RADIUS_KM}&sortBy={self.sort}&exact=false")
+
+
+# Deal searches, every scan: each model x generation, cheapest first, capped well under a running truck's
+# price, so the first screens are exactly the cheap/broken ones we buy.
+GENS = ((1999, 2006, 3500), (2007, 2014, 6000), (2014, 2019, 11000))
+DEAL_SEARCHES = tuple(
+    Search(model, lo, hi, cap) for model in ("silverado", "sierra", "tahoe", "yukon", "suburban")
+    for lo, hi, cap in GENS
+) + (Search("avalanche", 2002, 2013, 5000), Search("escalade", 2007, 2014, 7000))
+
+# Market searches: every model, full price range, newest first. A few per scan (rotating); all of them,
+# scrolled deep, on the first scan of each day. Together they keep the whole-market picture current.
+MARKET_MODELS = ("silverado", "sierra", "tahoe", "suburban", "yukon", "avalanche", "escalade",
+                 "express", "savana", "camaro", "corvette", "pontiac g8")
+MARKET_PER_SCAN = 4
+_market_rotation = itertools.cycle(MARKET_MODELS)
+
+
+def market_search(model: str, deep: bool) -> Search:
+    return Search(model, 1999, 2020, 40000, min_price=400, sort="creation_time_descend", scrolls=8 if deep else 2)
+
+
+def plan_searches(deep_market: bool) -> list[Search]:
+    models = MARKET_MODELS if deep_market else [next(_market_rotation) for _ in range(MARKET_PER_SCAN)]
+    return list(DEAL_SEARCHES) + [market_search(m, deep_market) for m in models]
+
+
+_DEEP_MARK = Path(__file__).resolve().parents[2] / "data" / "facebook_deep_market.txt"
+
+
+def _deep_market_due() -> bool:
+    return not _DEEP_MARK.exists() or _DEEP_MARK.read_text().strip() != date.today().isoformat()
+
+
+def _mark_deep_done() -> None:
+    _DEEP_MARK.parent.mkdir(parents=True, exist_ok=True)
+    _DEEP_MARK.write_text(date.today().isoformat())
+
+
 MAX_DETAIL_PER_RUN = 10       # listings read per run; each listing is read once, ever
-_rotation = itertools.cycle(QUERIES)
 
 CARD_JS = """() => [...new Set([...document.querySelectorAll('a[href*="/marketplace/item/"]')])]
   .map(a => [a.getAttribute('href').split('?')[0], a.innerText])"""
 
 
-def search_url(query: str, max_price: int = 10000) -> str:
-    return (f"{BASE}/marketplace/{CITY}/search?query={quote(query)}&maxPrice={max_price}"
-            f"&radius={RADIUS_KM}&sortBy=creation_time_descend&exact=false")
-
-
 def _int(text: str | None) -> int | None:
+    """Digits in text as an int; None for junk like '$1,234,567,890' (no real vehicle price or mileage)."""
     digits = re.sub(r"[^\d]", "", text or "")
-    return int(digits) if digits else None
+    return int(digits) if digits and len(digits) <= 7 else None
 
 
 def check_blocked(text: str, url: str) -> None:
@@ -83,7 +126,9 @@ def parse_card(href: str, text: str) -> Listing | None:
 PARTS_WORDS = re.compile(
     r"\b(seats?|wheels?|rims?|tires?|parts?|part out|engine|motor|transmission|trans|doors?|tailgate|bumper|"
     r"headlights?|taillights?|grille|hood|mirrors?|radiator|seat covers?|floor mats?|running boards?|"
-    r"tonneau|cover|rack|hitch|camper shell|shell|lift kit|leveling kit|exhaust|intake|console|dash)\b", re.I)
+    r"tonneau|cover|rack|hitch|camper shell|shell|lift kit|leveling kit|exhaust|intake|console|dash|"
+    r"stereo|speakers?|bose|audio|radio|amp|subwoofer|oem|fenders?|axles?|battery|keys?|fob|manual|"
+    r"lights?|grill|steering|cluster|module|computer|ecm|pcm|harness)\b", re.I)
 YEAR_RANGE = re.compile(r"(?:19|20)\d\d\s*[-–]\s*(?:19|20)?\d\d")
 
 
@@ -143,12 +188,12 @@ class FacebookCollector:
         check_blocked(text, page.url)
         return text
 
-    async def _search(self, page: Page, query: str, max_price: int) -> list[Listing]:
-        await page.goto(search_url(query, max_price), wait_until="domcontentloaded", timeout=45000)
+    async def _search(self, page: Page, search: Search) -> list[Listing]:
+        await page.goto(search.url(), wait_until="domcontentloaded", timeout=45000)
         await pause(5, 9)
         await self._text(page)
         seen = 0
-        for _ in range(MAX_SCROLLS):
+        for _ in range(search.scrolls):
             await page.mouse.wheel(0, 3000)
             await pause(2, 4)
             count = await page.evaluate("() => document.querySelectorAll('a[href*=\"/marketplace/item/\"]').length")
@@ -175,16 +220,22 @@ class FacebookCollector:
         return parse_detail(text, card, photos)
 
     async def search(self, page: Page) -> list[Listing]:
-        """Phase 1: every in-scope search card from every model search (the whole market)."""
+        """Phase 1: filtered deal searches + market searches (deep on the first scan of the day)."""
+        deep = _deep_market_due()
+        searches = plan_searches(deep)
         cards: dict[str, Listing] = {}
-        for i in range(QUERIES_PER_RUN):
-            query, max_price = next(_rotation)
-            for card in await self._search(page, query, max_price):
-                if is_candidate(card):
-                    cards.setdefault(card.source_id, card)
-            if i < QUERIES_PER_RUN - 1:
-                await pause(15, 35)
-        log.info("facebook: %d in-scope cards", len(cards))
+        for i, search in enumerate(searches):
+            found = await self._search(page, search)
+            kept = [c for c in found if is_candidate(c)]
+            for card in kept:
+                cards.setdefault(card.source_id, card)
+            log.info("facebook: %-10s %d-%d <=$%s %s: %d cards, %d kept", search.query, search.min_year,
+                     search.max_year, search.max_price, search.sort, len(found), len(kept))
+            if i < len(searches) - 1:
+                await pause(12, 30)
+        if deep:
+            _mark_deep_done()
+        log.info("facebook: %d in-scope cards from %d searches (deep market: %s)", len(cards), len(searches), deep)
         return list(cards.values())
 
     async def read(self, page: Page, picked: list[Listing]) -> list[Listing]:

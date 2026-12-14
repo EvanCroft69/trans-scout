@@ -196,6 +196,7 @@ cash tied up, average days from purchase to sale, and the pace needed to hit the
 ("need 2 more sales by the 31st"). Funnel stats: listings found -> offers -> replies -> bought.
 
 ## More sources (later collectors, each = one file in collectors/; not now: Facebook only, per user 2026-12-13)
+- **Copart: NEXT after the Facebook bot is tuned** (user 2026-12-14). View-only tab: lot, auction time, current bid, est. final bid, max bid after fees, damage, run/drive. Never bid.
 | Source | Why | Access |
 |---|---|---|
 | Craigslist (SLC, Provo, Ogden, Logan, Boise, Twin Falls, Las Vegas, St George, Grand Junction) | Lots of "mechanic special" trucks; simple pages | public |

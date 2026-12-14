@@ -3,7 +3,7 @@ from pathlib import Path
 import pytest
 
 from trans_scout.collectors.base import BotCheck
-from trans_scout.collectors.facebook import check_blocked, is_candidate, parse_card, parse_detail, search_url
+from trans_scout.collectors.facebook import check_blocked, is_candidate, parse_card, parse_detail
 
 FIX = Path(__file__).parent / "fixtures" / "facebook"
 
@@ -37,11 +37,6 @@ def test_parse_detail():
     assert full.description.startswith("Clean title! 2014 GMC Sierra")
     assert "Seller information" not in full.description
     assert full.seller_type == "dealer"
-
-
-def test_search_url_is_newest_first_400mi():
-    u = search_url("needs transmission")
-    assert "radius=644" in u and "sortBy=creation_time_descend" in u and "needs%20transmission" in u
 
 
 def test_checkpoint_detected():
@@ -79,3 +74,26 @@ def test_detail_vehicle_keeps_card_title_and_strips_see_less():
     full = parse_detail(text, card, ())
     assert full.title == card.title
     assert not full.description.startswith("[Posted")
+
+
+@pytest.mark.parametrize("title", ["2006 GMC Sierra OEM Bose stereo system", "2010 silverado front fenders",
+                                   "2012 tahoe ECM computer"])
+def test_more_parts_titles_rejected(title):
+    from trans_scout.models import Listing, Source
+    assert not is_candidate(Listing(Source.FACEBOOK, "1", "u", title, 500, year=int(title[:4])))
+
+
+def test_searches_use_vehicle_category_filters():
+    from trans_scout.collectors.facebook import DEAL_SEARCHES, plan_searches
+    url = DEAL_SEARCHES[0].url()
+    assert "/marketplace/saltlakecity/vehicles?" in url
+    for part in ("minYear=1999", "maxYear=2006", "maxPrice=3500", "minPrice=400", "radius=644", "sortBy=price_ascend"):
+        assert part in url
+    shallow, deep = plan_searches(False), plan_searches(True)
+    assert len(deep) > len(shallow) > len(DEAL_SEARCHES)
+    assert all(s.sort == "creation_time_descend" for s in deep[len(DEAL_SEARCHES):])
+
+
+def test_absurd_price_is_dropped():
+    c = parse_card("/marketplace/item/5/", "$123,456,789,012\n2010 Chevrolet Silverado 1500\nProvo, UT")
+    assert c is not None and c.price is None

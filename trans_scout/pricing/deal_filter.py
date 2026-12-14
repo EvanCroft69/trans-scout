@@ -10,7 +10,9 @@ from trans_scout.pricing.valuation import transport_cost
 
 NOT_A_SALE = re.compile(
     r"\b(wanted|looking for|iso|in search of|we buy|buying|cash for|will buy|part(?:ing)? (?:it )?out|"
-    r"rent(?:al)?|lease takeover|trade only)\b", re.I)
+    r"rent(?:al)?|lease takeover|trade only|down ?payment|enganche|financ\w*|credit|buy here pay here|"
+    r"pagos|payments?|se renta)\b", re.I)
+PLACEHOLDER = re.compile(r"1234|12345|123456|(\d)\1{2,}")   # $1234, $12345, $1111, $999
 
 
 @dataclass(frozen=True)
@@ -25,7 +27,7 @@ class CardScore:
 def score_card(*, title: str, price: int | None, road_miles: float | None,
                fixed_value: int | None, cfg: Mapping[str, Any]) -> CardScore:
     f = cfg["deal_filter"]
-    if price is None or price < f["min_price"]:
+    if price is None or price < f["min_price"] or PLACEHOLDER.fullmatch(str(price)):
         return CardScore(False, "placeholder price")
     if NOT_A_SALE.search(title):
         return CardScore(False, "not a vehicle for sale")

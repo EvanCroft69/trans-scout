@@ -17,7 +17,8 @@ def test_cheap_truck_is_opened_with_profit():
 
 
 @pytest.mark.parametrize("kw, reason", [
-    (dict(price=1), "placeholder"), (dict(price=123), "placeholder"),
+    (dict(price=1), "placeholder"), (dict(price=123), "placeholder"), (dict(price=1234), "placeholder"),
+    (dict(price=1111), "placeholder"), (dict(title="2019 Silverado $2.500 de Down payment"), "not a vehicle"),
     (dict(title="WANTED 2010 silverado"), "not a vehicle"), (dict(title="2008 tahoe parting out"), "not a vehicle"),
     (dict(miles=450), "cap"), (dict(value=None), "no market value"), (dict(price=5000), "runner"),
 ])
