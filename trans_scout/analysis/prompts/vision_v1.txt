@@ -1,0 +1,17 @@
+These are photos from a used-vehicle listing ({title}). Judge the visible condition for resale AFTER the drivetrain is repaired.
+
+Grade:
+A = clean body and interior, good tires, no visible damage
+B = normal wear, small dings or scratches, minor interior wear
+C = noticeable dents, rust spots, worn or torn seats, worn tires, faded paint
+D = major body damage, heavy rust, missing parts, wrecked, very rough interior
+
+Return ONLY this JSON:
+{
+ "grade": "A" | "B" | "C" | "D",
+ "visible_damage": [short strings],
+ "major_damage": bool,          // wreck, crushed panels, missing doors/hood, fire, flood signs
+ "trim_badges": string or null, // a trim badge you can read (LTZ, Z71, Denali, SLT...), else null
+ "drive": "4WD" | "2WD" | null,
+ "cab": "regular" | "extended" | "crew" | null
+}

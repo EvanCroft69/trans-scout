@@ -1,0 +1,50 @@
+"""Command line: python -m trans_scout <command>
+
+  collect ksl|facebook   one collection run (browse, store, analyze)
+  analyze                analyze stored listings that haven't been read yet
+  login ksl|facebook     open the bot's browser so you can log in / clear a bot check
+  serve                  start the phone web app
+  run                    scheduler: runs everything on the cadence in settings.toml
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import sys
+
+from trans_scout.config import settings
+
+
+def main(argv: list[str]) -> int:
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    if not argv:
+        print(__doc__)
+        return 1
+    cmd, args = argv[0], argv[1:]
+    cfg = settings()
+    if cmd == "collect" and args:
+        from trans_scout.collect import run_collector
+        print(json.dumps(asyncio.run(run_collector(args[0], cfg))))
+    elif cmd == "analyze":
+        from trans_scout import pipeline
+        from trans_scout.storage import db
+        with db.session() as conn:
+            print(json.dumps(pipeline.run(conn, cfg, limit=500)))
+    elif cmd == "login" and args:
+        from trans_scout.login import open_for_login
+        asyncio.run(open_for_login(args[0]))
+    elif cmd == "serve":
+        import uvicorn
+        uvicorn.run("trans_scout.web.app:app", host=cfg["web"]["host"], port=cfg["web"]["port"])
+    elif cmd == "run":
+        from trans_scout.scheduler import run_forever
+        asyncio.run(run_forever(cfg))
+    else:
+        print(__doc__)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

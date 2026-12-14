@@ -1,0 +1,21 @@
+{% extends "base.html" %}{% block body %}
+<h1>{{ month }}</h1>
+<section class="box">
+  <div class="goal"><b>{{ s.profit|money }}</b> of {{ goal|money }}</div>
+  <div class="bar"><div style="width: {{ pct }}%"></div></div>
+  <p class="muted small">{{ s.flips }} flip{{ '' if s.flips == 1 else 's' }} sold this month
+    {% if s.avg_days is not none %} · {{ s.avg_days }} days buy-to-sale on average{% endif %}</p>
+</section>
+<section class="box">
+  <h2>In progress</h2>
+  <p>{{ s.in_progress }} vehicle{{ '' if s.in_progress == 1 else 's' }} · {{ s.cash_tied|money }} cash tied up</p>
+</section>
+<section class="box">
+  <h2>Funnel</h2>
+  <table class="nums">
+    <tr><td>Listings scanned this month</td><td>{{ s.found }}</td></tr>
+    {% for k in ['lead','offered','negotiating','bought','repairing','listed','sold','passed','lost','cold'] %}
+    <tr><td>{{ k|capitalize }}</td><td>{{ s.funnel[k] }}</td></tr>{% endfor %}
+  </table>
+</section>
+{% endblock %}

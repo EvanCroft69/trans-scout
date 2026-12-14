@@ -1,0 +1,4 @@
+{% extends "base.html" %}{% block body %}
+<p class="count">{{ cards|length }} vehicle{{ '' if cards|length == 1 else 's' }} bought, in repair, listed or sold</p>
+{% for c in cards %}{% include "_card.html" %}{% else %}<p class="empty">Nothing bought yet. Set a lead's stage to "bought" to track it here.</p>{% endfor %}
+{% endblock %}

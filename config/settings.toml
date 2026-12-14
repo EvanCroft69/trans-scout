@@ -1,0 +1,89 @@
+# Trans Scout settings. Every tunable number lives here (see PLAN.md).
+
+[home]
+name = "Eagle Mountain, UT"
+lat = 40.314
+lon = -112.010
+radius_mi = 400
+road_factor = 1.25          # road miles ~= straight-line miles x this (fallback when no routing)
+
+[repair]                    # cost per failure, transport NOT included
+"6L80E" = 1500
+"6L90E" = 1500
+"4L60E" = 600
+"4L65E" = 600
+unknown_trans = 1500        # if the trans type can't be pinned down, assume the expensive one
+afm = 1000
+extra_damage = 1000         # added when the AI flags other significant damage
+
+[transport]
+mpg = 8
+fuel_price = 3.50           # $/gal, round trip is always assumed
+
+[selling]
+cost = 150
+
+[profit]
+min_floor = 2000            # what a rebuild job earns the shop
+min_pct_of_sale = 0.30      # min profit = max(min_floor, pct x fast_sale)
+target_multiple = 2.0       # target profit = this x min profit
+target_min_pct_of_walk = 0.50  # target never below this share of walk_away
+opening_pct_of_target = 0.70
+opening_floor = 500
+
+[valuation]
+comp_percentile = 10        # fast_sale = this percentile of private-party running comps
+min_comps = 3
+mileage_band = 25000
+[valuation.baseline_fast_sale]   # used until enough local comps are collected (KSL/FB sample 2026-12-13)
+GMT800 = 4000
+GMT900 = 6000
+K2XX = 11000
+PERF = 9000
+HD = 9000
+[valuation.grade_pct]
+A = 1.00
+B = 0.92
+C = 0.82
+D = 0.70
+[valuation.title_pct]
+clean = 1.00
+rebuilt = 0.80
+salvage = 0.70
+unknown = 0.90
+
+[capital]
+generations = ["GMT800", "GMT900", "K2XX"]   # which platforms get offers
+max_spend_per_vehicle = 5000
+total_capital = 0           # 0 = no limit
+
+[goals]
+monthly_profit = 7500
+
+[llm]
+host = "http://localhost:11434"
+text_model = "qwen2.5:14b"
+vision_model = "qwen2.5vl:latest"
+timeout_s = 180
+
+[cadence]                   # minutes between runs
+ksl = 20
+facebook_min = 45
+facebook_max = 75
+facebook_hours = [6, 23]
+copart_per_day = 4
+
+[messaging]
+approve_mode = true
+hours = [8, 21]
+daily_cap = { facebook = 10, ksl = 10 }
+followup_days = [3, 7]
+no_followup_days = 10
+
+[notify]
+ntfy_server = "https://ntfy.sh"
+ntfy_topic = ""             # set in .env as NTFY_TOPIC
+
+[web]
+host = "127.0.0.1"          # the scheduler/service also binds the Tailscale IP; never 0.0.0.0
+port = 7171

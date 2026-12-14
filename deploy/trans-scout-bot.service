@@ -1,0 +1,14 @@
+[Unit]
+Description=Trans Scout bot (collect, analyze, alert)
+After=network-online.target ollama.service
+
+[Service]
+WorkingDirectory=%h/trans-scout
+ExecStart=%h/trans-scout/.venv/bin/python -m trans_scout run
+Restart=on-failure
+RestartSec=60
+# The bot's browser is a visible window so you can clear bot checks; it needs your desktop session.
+Environment=DISPLAY=:0
+
+[Install]
+WantedBy=default.target

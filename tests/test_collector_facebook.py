@@ -1,0 +1,51 @@
+from pathlib import Path
+
+import pytest
+
+from trans_scout.collectors.base import BotCheck
+from trans_scout.collectors.facebook import check_blocked, is_candidate, parse_card, parse_detail, search_url
+
+FIX = Path(__file__).parent / "fixtures" / "facebook"
+
+
+def cards():
+    out = []
+    for line in (FIX / "cards.txt").read_text().splitlines():
+        href, text = line.split("\t")
+        out.append(parse_card(href, text))
+    return out
+
+
+def test_parse_cards():
+    yukon, sierra, sierra14, part = cards()
+    assert yukon.source_id == "1600695254712775" and yukon.price == 1500 and yukon.year == 2008
+    assert yukon.location == "Tooele, UT"
+    assert sierra.mileage == 210000 and sierra.price == 4900
+    assert part.year is None
+
+
+def test_candidates_skip_parts():
+    assert [is_candidate(c) for c in cards()] == [True, True, True, False]
+
+
+def test_parse_detail():
+    card = cards()[2]
+    full = parse_detail((FIX / "detail_sierra.txt").read_text(), card, ("https://scontent/x.jpg",))
+    assert full.mileage == 221490
+    assert full.title_status == "clean"
+    assert full.location == "Hyde Park, UT"
+    assert full.description.startswith("Clean title! 2014 GMC Sierra")
+    assert "Seller information" not in full.description
+    assert full.seller_type == "dealer"
+
+
+def test_search_url_is_newest_first_400mi():
+    u = search_url("needs transmission")
+    assert "radius=644" in u and "sortBy=creation_time_descend" in u and "needs%20transmission" in u
+
+
+def test_checkpoint_detected():
+    with pytest.raises(BotCheck):
+        check_blocked("", "https://www.facebook.com/checkpoint/123")
+    with pytest.raises(BotCheck):
+        check_blocked("You're Temporarily Blocked", "https://www.facebook.com/marketplace/")

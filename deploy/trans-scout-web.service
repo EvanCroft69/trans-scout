@@ -1,0 +1,12 @@
+[Unit]
+Description=Trans Scout phone app (localhost only; reach it through Tailscale)
+After=network-online.target
+
+[Service]
+WorkingDirectory=%h/trans-scout
+ExecStart=%h/trans-scout/.venv/bin/python -m trans_scout serve
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=default.target

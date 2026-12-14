@@ -1,0 +1,14 @@
+Metadata-Version: 2.4
+Name: trans-scout
+Version: 0.1.0
+Requires-Python: >=3.12
+Requires-Dist: fastapi
+Requires-Dist: uvicorn[standard]
+Requires-Dist: jinja2
+Requires-Dist: httpx
+Requires-Dist: pyyaml
+Requires-Dist: playwright
+Requires-Dist: python-multipart
+Provides-Extra: dev
+Requires-Dist: pytest; extra == "dev"
+Requires-Dist: pytest-cov; extra == "dev"

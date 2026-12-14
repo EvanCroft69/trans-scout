@@ -1,0 +1,20 @@
+{% extends "base.html" %}{% block body %}
+<form class="filters" method="get">
+  <select name="source" onchange="this.form.submit()">
+    <option value="">All sites</option>
+    {% for s in ['ksl','facebook','copart'] %}<option value="{{ s }}" {{ 'selected' if source==s }}>{{ s|capitalize }}</option>{% endfor %}
+  </select>
+  <select name="failure" onchange="this.form.submit()">
+    <option value="">Trans + AFM</option>
+    <option value="Trans" {{ 'selected' if failure=='Trans' }}>Trans</option>
+    <option value="AFM" {{ 'selected' if failure=='AFM' }}>AFM</option>
+  </select>
+  <select name="show" onchange="this.form.submit()">
+    <option value="active" {{ 'selected' if show=='active' }}>Active</option>
+    <option value="passed" {{ 'selected' if show=='passed' }}>Passed / lost</option>
+  </select>
+</form>
+<p class="count">{{ cards|length }} lead{{ '' if cards|length == 1 else 's' }} · best profit first</p>
+{% for c in cards %}{% include "_card.html" %}{% else %}
+<p class="empty">No leads yet. The bot adds them as it finds failed vehicles.</p>{% endfor %}
+{% endblock %}

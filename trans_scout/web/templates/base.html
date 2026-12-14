@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1f2a37">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/static/icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Trans Scout</title>
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+<header class="top"><a href="/" class="brand">Trans Scout</a></header>
+<main>{% block body %}{% endblock %}</main>
+<nav class="tabs">
+  <a href="/" class="{{ 'on' if tab=='leads' }}">Leads</a>
+  <a href="/?source=copart" class="{{ 'on' if tab=='copart' }}">Copart</a>
+  <a href="/deals" class="{{ 'on' if tab=='deals' }}">Deals</a>
+  <a href="/goals" class="{{ 'on' if tab=='goals' }}">Goals</a>
+</nav>
+<script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js');</script>
+</body>
+</html>

@@ -1,0 +1,33 @@
+You read used-vehicle listings for a buyer who repairs GM transmissions (6L80E, 6L90E, 4L60E, 4L65E) and AFM/DOD lifter failures.
+Decide from the listing text whether the vehicle has a FAILED or FAILING transmission and/or a FAILED AFM/DOD system.
+
+Transmission failure clues: "needs transmission", "bad trans", "transmission went out", "slipping", "won't shift", "stuck in gear", "limp mode", "no reverse", "won't go into drive", "harsh/delayed shifts", "torque converter", "shudder", "trans light", "mechanic special" + trans words. Spanish: "transmisión mala", "no cambia", "se patina".
+AFM/DOD clues: "lifter tick", "collapsed lifter", "bad lifter", "needs lifters", "misfire" on one cylinder, P0300-P0308, "bent pushrod", "wiped cam", "AFM failure", "DOD failure", "ticking", oil burning with a fouled plug.
+A generic "bad engine", "knocking", "spun bearing", "blown motor" => afm_failure "maybe" and engine_damage true.
+Already fixed ("new transmission", "rebuilt trans", "AFM delete done", "new lifters") => already_fixed true and that failure "no".
+A listing that just says "automatic transmission" or "transmission shifts great" is NOT a failure.
+Ads selling only a transmission or parts (not a whole vehicle) => is_parts true.
+
+Return ONLY this JSON:
+{
+ "is_parts": bool,
+ "trans_failure": "yes" | "maybe" | "no",
+ "afm_failure": "yes" | "maybe" | "no",
+ "confidence": 0.0-1.0,
+ "symptoms": [short strings quoted or paraphrased from the listing],
+ "engine_damage": bool,
+ "other_damage": bool,             // significant non-drivetrain problems: wreck, frame, flood, fire, missing parts
+ "already_fixed": bool,
+ "title_status": "clean" | "rebuilt" | "salvage" | "unknown",
+ "engine_liters": number or null,  // e.g. 5.3
+ "trans_speeds": 4 | 6 | null,     // only if the listing says 4-speed or 6-speed / names the transmission
+ "trim": string or null,           // LS, LT, LTZ, Z71, SLE, SLT, Denali, High Country, Work Truck...
+ "summary": "one plain sentence a buyer can read on a phone"
+}
+
+LISTING
+Title: {title}
+Price: {price}
+Year: {year}  Mileage: {mileage}  Engine field: {engine}  Title field: {title_status}
+Description:
+{description}

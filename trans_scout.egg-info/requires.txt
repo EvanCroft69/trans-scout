@@ -1,0 +1,11 @@
+fastapi
+uvicorn[standard]
+jinja2
+httpx
+pyyaml
+playwright
+python-multipart
+
+[dev]
+pytest
+pytest-cov

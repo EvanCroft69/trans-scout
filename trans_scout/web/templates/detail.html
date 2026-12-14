@@ -1,0 +1,55 @@
+{% extends "base.html" %}{% block body %}
+<div class="gallery">{% for p in c.photos[:8] %}<img src="{{ p }}" loading="lazy" alt="">{% endfor %}</div>
+<h1>{{ c.title }}</h1>
+<p class="price big">{{ c.price|money }}
+  {% if c.price_history|length > 1 %}<span class="muted">was {{ c.price_history[0][1]|money }}</span>{% endif %}</p>
+<p class="meta">{{ c.location or '' }}{% if c.miles is not none %} · {{ c.miles }} road mi{% endif %}
+  {% if c.mileage %} · {{ "{:,}".format(c.mileage) }} mi{% endif %} · {{ c.seller_type or 'seller ?' }} · {{ c.source|upper }}</p>
+<a class="btn primary" href="{{ c.url }}" target="_blank" rel="noopener">Open listing / message seller</a>
+
+<section class="box">
+  <h2>AI read</h2>
+  <p>{{ c.summary }}</p>
+  <div class="badges">
+    {% for f in c.failures %}<span class="b fail">{{ f }}{% if c.maybe %}?{% endif %}</span>{% endfor %}
+    {% if c.trans %}<span class="b">{{ c.trans }}{% if c.verify %} (verify){% endif %}</span>{% endif %}
+    <span class="b">Grade {{ c.grade or '?' }}</span><span class="b">{{ c.title_status or 'title ?' }} title</span>
+    {% if c.confidence is not none %}<span class="b muted">{{ (c.confidence*100)|round|int }}% sure</span>{% endif %}
+  </div>
+  {% if c.symptoms %}<ul class="sym">{% for s in c.symptoms %}<li>{{ s }}</li>{% endfor %}</ul>{% endif %}
+</section>
+
+{% if c.v %}<section class="box">
+  <h2>Offer plan</h2>
+  <table class="nums">
+    <tr><td>Opening offer</td><td><b>{{ c.v.opening|money }}</b></td></tr>
+    <tr><td>Target</td><td><b>{{ c.v.target|money }}</b></td></tr>
+    <tr><td>Walk-away</td><td>{{ c.v.walk_away|money }}</td></tr>
+    <tr class="sep"><td>Fixed, fast-sale value</td><td>{{ c.v.fast_sale|money }}</td></tr>
+    <tr><td>Repair</td><td>−{{ c.v.repair|money }}</td></tr>
+    <tr><td>Fuel round trip</td><td>−{{ c.v.transport|money }}</td></tr>
+    <tr><td>Selling</td><td>−{{ c.v.selling|money }}</td></tr>
+    <tr><td>Min profit</td><td>{{ c.v.min_profit|money }}</td></tr>
+    {% if c.profit_at_ask is not none %}<tr class="sep"><td>Profit at asking price</td>
+      <td class="{{ 'pos' if c.profit_at_ask > 0 else 'neg' }}"><b>{{ c.profit_at_ask|money }}</b></td></tr>{% endif %}
+  </table>
+  <p class="muted small">Based on {{ c.v.comps_used }} local comps{% for n in c.v.notes %} · {{ n }}{% endfor %}</p>
+</section>{% endif %}
+
+<section class="box">
+  <h2>Track</h2>
+  <form method="post" action="/listing/{{ c.id }}/stage" class="track">
+    <label>Stage <select name="stage">{% for s in stages %}<option {{ 'selected' if s==c.stage }}>{{ s }}</option>{% endfor %}</select></label>
+    <label>Bought for <input name="buy_price" inputmode="numeric" value="{{ deal.buy_price or '' }}"></label>
+    <label>Repair cost <input name="repair_actual" inputmode="numeric" value="{{ deal.repair_actual or '' }}"></label>
+    <label>Other costs <input name="other_costs" inputmode="numeric" value="{{ deal.other_costs or '' }}"></label>
+    <label>Listed at <input name="list_price" inputmode="numeric" value="{{ deal.list_price or '' }}"></label>
+    <label>Sold for <input name="sale_price" inputmode="numeric" value="{{ deal.sale_price or '' }}"></label>
+    <label>Notes <textarea name="notes" rows="3">{{ c.notes or '' }}</textarea></label>
+    <button class="btn primary">Save</button>
+  </form>
+  {% if history %}<p class="muted small">{% for s, t in history %}{{ s }} {{ t[:10] }}{% if not loop.last %} → {% endif %}{% endfor %}</p>{% endif %}
+</section>
+
+<details class="box"><summary>Full description</summary><p class="desc">{{ c.description }}</p></details>
+{% endblock %}

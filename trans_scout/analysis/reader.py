@@ -1,0 +1,109 @@
+"""Turns a listing (text + photos) into an Analysis using the local models."""
+from __future__ import annotations
+
+import logging
+from pathlib import Path
+from typing import Any, Callable, Mapping
+
+import httpx
+
+from trans_scout.analysis.llm import LLMError, chat_json
+from trans_scout.models import Analysis, Listing, Verdict
+
+log = logging.getLogger(__name__)
+PROMPTS = Path(__file__).parent / "prompts"
+VERSION = "reader_v1+vision_v1"
+MAX_PHOTOS = 4
+
+ChatFn = Callable[..., dict[str, Any]]
+
+
+def _verdict(value: Any) -> Verdict:
+    try:
+        return Verdict(str(value).lower())
+    except ValueError:
+        return Verdict.MAYBE if value else Verdict.NO
+
+
+def _num(value: Any) -> float | None:
+    try:
+        return float(value) if value is not None else None
+    except (TypeError, ValueError):
+        return None
+
+
+def parse_reader(data: Mapping[str, Any]) -> dict[str, Any]:
+    """Validate the reader model's JSON into Analysis fields (untrusted model output)."""
+    speeds = data.get("trans_speeds")
+    title = str(data.get("title_status") or "unknown").lower()
+    return {
+        "is_parts": bool(data.get("is_parts")),
+        "trans_failure": _verdict(data.get("trans_failure", "no")),
+        "afm_failure": _verdict(data.get("afm_failure", "no")),
+        "confidence": max(0.0, min(1.0, _num(data.get("confidence")) or 0.0)),
+        "symptoms": tuple(str(s)[:120] for s in (data.get("symptoms") or [])[:8]),
+        "engine_damage": bool(data.get("engine_damage")),
+        "other_damage": bool(data.get("other_damage")),
+        "already_fixed": bool(data.get("already_fixed")),
+        "title_status": title if title in {"clean", "rebuilt", "salvage"} else "unknown",
+        "engine_liters": _num(data.get("engine_liters")),
+        "trans_speeds": speeds if speeds in (4, 6) else None,
+        "trim": (str(data["trim"])[:30] if data.get("trim") else None),
+        "summary": str(data.get("summary") or "")[:240],
+    }
+
+
+def parse_vision(data: Mapping[str, Any]) -> dict[str, Any]:
+    grade = str(data.get("grade") or "C").upper()
+    return {
+        "grade": grade if grade in {"A", "B", "C", "D"} else "C",
+        "major_damage": bool(data.get("major_damage")),
+        "trim_badge": (str(data["trim_badges"])[:30] if data.get("trim_badges") else None),
+    }
+
+
+def fill(template: str, **values: Any) -> str:
+    """Replace {name} placeholders without touching the JSON braces in the prompt."""
+    for key, value in values.items():
+        template = template.replace("{" + key + "}", "" if value is None else str(value))
+    return template
+
+
+def _fetch_photos(urls: tuple[str, ...]) -> list[bytes]:
+    out: list[bytes] = []
+    for url in urls[:MAX_PHOTOS]:
+        try:
+            r = httpx.get(url, timeout=20, follow_redirects=True)
+            if r.status_code == 200 and r.headers.get("content-type", "").startswith("image/"):
+                out.append(r.content)
+        except httpx.HTTPError as exc:
+            log.info("photo fetch failed %s: %s", url, exc)
+    return out
+
+
+def analyze(listing: Listing, cfg: Mapping[str, Any], *, chat: ChatFn = chat_json,
+            fetch_photos: Callable[[tuple[str, ...]], list[bytes]] = _fetch_photos) -> tuple[Analysis, bool]:
+    """Returns (analysis, is_parts). Vision runs only when the text suggests a failure."""
+    prompt = fill((PROMPTS / "reader_v1.txt").read_text(),
+        title=listing.title, price=listing.price, year=listing.year, mileage=listing.mileage,
+        engine=listing.engine or "", title_status=listing.title_status or "",
+        description=(listing.description or "")[:4000],
+    )
+    fields = parse_reader(chat(prompt, model=cfg["llm"]["text_model"], cfg=cfg))
+    is_parts = fields.pop("is_parts")
+    failed = fields["trans_failure"] != Verdict.NO or fields["afm_failure"] != Verdict.NO
+
+    if failed and not is_parts and listing.photos:
+        photos = fetch_photos(listing.photos)
+        if photos:
+            try:
+                vprompt = fill((PROMPTS / "vision_v1.txt").read_text(), title=listing.title)
+                v = parse_vision(chat(vprompt, model=cfg["llm"]["vision_model"], cfg=cfg, images=photos))
+                fields["grade"] = v["grade"]
+                fields["other_damage"] = fields["other_damage"] or v["major_damage"]
+                fields["trim"] = fields["trim"] or v["trim_badge"]
+            except LLMError as exc:
+                log.warning("vision failed for %s: %s", listing.url, exc)
+    if listing.title_status and fields["title_status"] == "unknown":
+        fields["title_status"] = listing.title_status
+    return Analysis(**fields), is_parts

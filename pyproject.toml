@@ -1,0 +1,22 @@
+[project]
+name = "trans-scout"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = ["fastapi", "uvicorn[standard]", "jinja2", "httpx", "pyyaml", "playwright", "python-multipart", "beautifulsoup4"]
+
+[project.optional-dependencies]
+dev = ["pytest", "pytest-cov"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["trans_scout*"]
+
+[tool.setuptools.package-data]
+"trans_scout.analysis" = ["prompts/*.txt"]
+"trans_scout.web" = ["static/*", "templates/*"]

@@ -1,0 +1,78 @@
+import pytest
+
+from trans_scout import pipeline
+from trans_scout.config import settings
+from trans_scout.models import Analysis, Listing, Source, Verdict
+from trans_scout.storage import db
+
+CFG = settings()
+
+
+@pytest.fixture
+def conn(tmp_path):
+    c = db.connect(tmp_path / "t.db")
+    yield c
+    c.close()
+
+
+def add(conn, sid, title, price, year, engine="5.3L 8-Cyl", lat=40.6, lon=-111.9, **kw):
+    lid, _ = db.upsert_listing(conn, Listing(Source.KSL, sid, f"u{sid}", title, price, year=year,
+                                             engine=engine, lat=lat, lon=lon, mileage=180000, **kw))
+    return db.get_listing(conn, lid)
+
+
+def fake(analysis, parts=False):
+    return lambda listing, cfg: (analysis, parts)
+
+
+def test_failed_gmt900_becomes_target_with_baseline_value(conn):
+    row = add(conn, "1", "2012 Chevrolet Silverado 1500 LT", 2500, 2012)
+    a = Analysis(trans_failure=Verdict.YES, grade="B", title_status="clean")
+    assert pipeline.evaluate(conn, row, CFG, analyze=fake(a))
+    lead = db.leads(conn)[0]
+    assert lead["is_target"] == 1 and lead["stage"] == "lead"
+
+
+def test_running_truck_is_a_comp_not_a_target(conn):
+    row = add(conn, "1", "2012 Chevrolet Silverado 1500 LT", 8000, 2012, seller_type="private")
+    assert not pipeline.evaluate(conn, row, CFG, analyze=fake(Analysis()))
+    assert len(db.running_comps(conn, "silverado 1500")) == 1
+
+
+def test_unrelated_vehicle_is_skipped_without_ai(conn):
+    row = add(conn, "1", "2010 Honda Accord", 2000, 2010, engine="2.4L")
+
+    def boom(*a, **k):
+        raise AssertionError("AI should not run")
+    assert not pipeline.evaluate(conn, row, CFG, analyze=boom)
+    assert db.needs_analysis(conn, "x") == []
+
+
+def test_8l90_truck_with_trans_failure_not_target_but_afm_is(conn):
+    row = add(conn, "1", "2016 Chevrolet Silverado 1500 LTZ", 3000, 2016, engine="6.2L V8")
+    assert not pipeline.evaluate(conn, row, CFG, analyze=fake(Analysis(trans_failure=Verdict.YES)))
+    row2 = add(conn, "2", "2016 Chevrolet Silverado 1500 LTZ", 3000, 2016, engine="6.2L V8")
+    assert pipeline.evaluate(conn, row2, CFG, analyze=fake(Analysis(afm_failure=Verdict.YES)))
+
+
+def test_parts_listing_not_target(conn):
+    row = add(conn, "1", "2013 Chevrolet Silverado 1500 transmission", 1500, 2013)
+    assert not pipeline.evaluate(conn, row, CFG, analyze=fake(Analysis(trans_failure=Verdict.YES), parts=True))
+
+
+def test_comps_drive_fast_sale(conn):
+    for i, p in enumerate([9000, 9500, 10000, 11000]):
+        r = add(conn, f"c{i}", "2012 Chevrolet Silverado 1500 LT", p, 2012, seller_type="private")
+        pipeline.evaluate(conn, r, CFG, analyze=fake(Analysis()))
+    row = add(conn, "t", "2012 Chevrolet Silverado 1500 LT", 2500, 2012)
+    pipeline.evaluate(conn, row, CFG, analyze=fake(Analysis(trans_failure=Verdict.YES, grade="B", title_status="clean")))
+    import json
+    v = json.loads(db.get_listing(conn, row["id"])["valuation"])
+    assert v["comps_used"] == 4 and v["fast_sale"] == 9150
+
+
+def test_fast_sale_grade_relative_to_b():
+    from trans_scout.models import Fitment
+    f = Fitment("GMT900", "6L80E", "true")
+    assert pipeline.fast_sale_value([], f, Analysis(grade="B", title_status="clean"), CFG) == (6000, 0)
+    assert pipeline.fast_sale_value([], f, Analysis(grade="D", title_status="salvage"), CFG)[0] == round(6000 * 0.70 / 0.92 * 0.70)

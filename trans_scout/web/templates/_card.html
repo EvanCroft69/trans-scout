@@ -1,0 +1,22 @@
+<a class="card" href="/listing/{{ c.id }}">
+  <div class="thumb">{% if c.photo %}<img src="{{ c.photo }}" loading="lazy" alt="">{% endif %}
+    <span class="src {{ c.source }}">{{ c.source|upper }}</span></div>
+  <div class="info">
+    <div class="row1"><b>{{ c.title }}</b></div>
+    <div class="row2"><span class="price">{{ c.price|money }}</span>
+      {% if c.miles is not none %}<span>{{ c.miles }} mi away</span>{% endif %}
+      {% if c.mileage %}<span>{{ "{:,}".format(c.mileage) }} mi</span>{% endif %}</div>
+    <div class="badges">
+      {% for f in c.failures %}<span class="b fail">{{ f }}{% if c.maybe %}?{% endif %}</span>{% endfor %}
+      {% if c.trans %}<span class="b">{{ c.trans }}</span>{% endif %}
+      {% if c.salvage %}<span class="b warn">Salvage</span>{% endif %}
+      {% if c.other_damage %}<span class="b warn">Damage</span>{% endif %}
+      {% if c.over_budget %}<span class="b muted">Over budget</span>{% endif %}
+      {% if c.gen_off %}<span class="b muted">Gen off</span>{% endif %}
+      {% if c.stage and c.stage != 'lead' %}<span class="b stage">{{ c.stage }}</span>{% endif %}
+    </div>
+    <div class="sum">{{ c.summary }}</div>
+    {% if c.v %}<div class="offer">Open <b>{{ c.v.opening|money }}</b> · Target <b>{{ c.v.target|money }}</b> · Max {{ c.v.walk_away|money }}
+      {% if c.profit_at_ask is not none %}<span class="{{ 'pos' if c.profit_at_ask > 0 else 'neg' }}">· {{ c.profit_at_ask|money }} at ask</span>{% endif %}</div>{% endif %}
+  </div>
+</a>
