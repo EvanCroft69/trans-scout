@@ -83,24 +83,21 @@ def test_more_parts_titles_rejected(title):
     assert not is_candidate(Listing(Source.FACEBOOK, "1", "u", title, 500, year=int(title[:4])))
 
 
-def test_searches_use_vehicle_category_filters():
-    from trans_scout.collectors.facebook import DEAL_SEARCHES, plan_searches
-    url = DEAL_SEARCHES[0].url()
-    assert "/marketplace/saltlakecity/vehicles?" in url
-    for part in ("minYear=1999", "maxYear=2006", "maxPrice=3500", "minPrice=400", "radius=644", "sortBy=price_ascend"):
-        assert part in url
-    shallow, deep = plan_searches(False), plan_searches(True)
-    assert len(deep) > len(shallow) > len(DEAL_SEARCHES)
-    assert all(s.sort == "creation_time_descend" for s in deep[len(DEAL_SEARCHES):])
-
-
 def test_absurd_price_is_dropped():
     c = parse_card("/marketplace/item/5/", "$123,456,789,012\n2010 Chevrolet Silverado 1500\nProvo, UT")
     assert c is not None and c.price is None
 
 
-def test_general_marketplace_searches_included():
-    from trans_scout.collectors.facebook import general_search, plan_searches
-    url = general_search("tahoe needs transmission").url()
-    assert "/marketplace/saltlakecity/search?" in url and "minYear" not in url and "radius=644" in url
-    assert any(not s.vehicles_only for s in plan_searches(False))
+def test_full_scan_uses_model_pages_with_filters():
+    from trans_scout.collectors.facebook import DEAL_SEARCHES, GENERAL_SEARCHES, MARKET_SEARCHES, plan_searches
+    url = DEAL_SEARCHES[0].url()
+    assert "/marketplace/saltlakecity/chevrolet-silverado?" in url
+    for part in ("minYear=1999", "maxYear=2006", "maxPrice=3500", "minPrice=400", "radius=644", "sortBy=price_ascend"):
+        assert part in url
+    assert all(s.sort == "creation_time_descend" for s in MARKET_SEARCHES)
+    g = GENERAL_SEARCHES[0].url()
+    assert "/marketplace/saltlakecity/search?query=" in g and "minYear" not in g
+    plan = plan_searches()
+    assert len(plan) == len(DEAL_SEARCHES) + len(GENERAL_SEARCHES) + len(MARKET_SEARCHES)
+    assert plan == plan_searches()          # full scan every time, no rotation
+

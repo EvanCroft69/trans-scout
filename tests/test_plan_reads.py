@@ -22,7 +22,20 @@ def test_plan_reads_picks_cheapest_real_deals(tmp_path, monkeypatch):
         card("placeholder", "2011 Chevrolet Silverado 1500", 1, 2011),
         card("wanted", "WANTED 2011 Chevrolet Silverado 1500", 2000, 2011),
     ]
-    picked, stats = collect.plan_reads("facebook", market + deals, CFG)
+    with db.session() as conn:
+        run_id = db.start_run(conn, "facebook", "test", "{}")
+    picked, stats = collect.plan_reads("facebook", run_id, market + deals, CFG)
     assert [c.source_id for c in picked] == ["cheaper", "cheap"]
-    assert stats["queued_deals"] == 2
-    assert stats["cards"]["priced like a runner"] == 5
+    assert stats["worth_opening"] == 2 and stats["opened"] == 2
+    assert stats["decisions"]["priced like a runner"] == 5
+    with db.session() as conn:
+        rows = conn.execute("SELECT decision, picked, pick_rank FROM card_log WHERE run_id=?", (run_id,)).fetchall()
+        assert len(rows) == len(market + deals)
+        assert sorted(r["pick_rank"] for r in rows if r["picked"]) == [1, 2]
+    # a second scan does not reopen listings already read at the same price
+    with db.session() as conn:
+        for c in picked:
+            conn.execute("UPDATE listings SET description='read' WHERE source_id=?", (c.source_id,))
+        run2 = db.start_run(conn, "facebook", "test", "{}")
+    picked2, stats2 = collect.plan_reads("facebook", run2, market + deals, CFG)
+    assert picked2 == [] and stats2["decisions"]["already read at this price"] == 2

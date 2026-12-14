@@ -3,6 +3,7 @@
   collect facebook [--cards-only]   one scan (whole-market search, read the best deals, analyze)
   analyze                analyze stored listings that haven't been read yet
   login ksl|facebook     open the bot's browser so you can log in / clear a bot check
+  report [N]             tuning report + data checks over the last N scans (default 10)
   serve                  start the phone web app
   run                    scheduler: runs everything on the cadence in settings.toml
 """
@@ -34,6 +35,9 @@ def main(argv: list[str]) -> int:
     elif cmd == "login" and args:
         from trans_scout.login import open_for_login
         asyncio.run(open_for_login(args[0]))
+    elif cmd == "report":
+        from trans_scout.report import print_report
+        print_report(int(args[0]) if args else 10)
     elif cmd == "serve":
         import uvicorn
         uvicorn.run("trans_scout.web.app:app", host=cfg["web"]["host"], port=cfg["web"]["port"])

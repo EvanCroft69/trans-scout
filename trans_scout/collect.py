@@ -1,17 +1,28 @@
-"""One scan of one site: whole-market search, pick the real deals, read them, analyze, snapshot."""
+"""One full scan of one site: search, record, pick the real deals, read them, analyze, snapshot.
+
+Everything the scan does is recorded (scan_runs, search_log, search_hits, card_log, read_log) so the search
+plan, the deal filter and the resale model can be tuned from real outcomes. See trans_scout/report.py.
+"""
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
+import subprocess
+from dataclasses import asdict
+from pathlib import Path
 from typing import Any, Mapping
 
 from trans_scout import geo, market, pipeline
+from trans_scout.analysis import fitment as fit
 from trans_scout.collectors.base import BotCheck, browser, first_page
+from trans_scout.collectors.facebook import is_candidate
 from trans_scout.models import Listing
-from trans_scout.pricing.deal_filter import CardScore, score_card
+from trans_scout.pricing.deal_filter import score_card
 from trans_scout.storage import db
 
 log = logging.getLogger(__name__)
+ROOT = Path(__file__).resolve().parents[1]
 
 
 def _collector(name: str) -> Any:
@@ -23,88 +34,123 @@ def _collector(name: str) -> Any:
     raise ValueError(f"unknown collector {name!r}")
 
 
-def _store(conn, listings: list[Listing]) -> dict[str, int]:
-    """Upsert + geocode, one short transaction per listing so the phone app never waits."""
-    stats = {"seen": 0, "new": 0}
-    for listing in listings:
-        lid, is_new = db.upsert_listing(conn, listing)
+def _code_rev() -> str | None:
+    try:
+        out = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "--short", "HEAD"],
+                             capture_output=True, text=True, timeout=5)
+        return out.stdout.strip() or None
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
+def _settings_snapshot(cfg: Mapping[str, Any]) -> str:
+    keys = ("deal_filter", "market_value", "valuation", "repair", "profit", "transport", "home")
+    return json.dumps({k: cfg[k] for k in keys if k in cfg}, default=dict)
+
+
+def _store(conn, listing: Listing) -> int:
+    """Upsert + geocode one listing; short transactions so the phone app never waits."""
+    lid, _ = db.upsert_listing(conn, listing)
+    conn.commit()
+    if listing.location and db.get_listing(conn, lid)["lat"] is None:
+        ll = geo.coords(conn, listing.location)
+        if ll:
+            db.set_coords(conn, lid, *ll)
         conn.commit()
-        stats["seen"] += 1
-        stats["new"] += is_new
-        if listing.location and db.get_listing(conn, lid)["lat"] is None:
-            ll = geo.coords(conn, listing.location)
-            if ll:
-                db.set_coords(conn, lid, *ll)
-            conn.commit()
-    return stats
+    return lid
 
 
-def plan_reads(name: str, cards: list[Listing], cfg: Mapping[str, Any]) -> tuple[list[Listing], dict[str, Any]]:
-    """Store every card (market snapshot), then choose which ones are worth opening."""
+def plan_reads(name: str, run_id: int, cards: list[Listing], cfg: Mapping[str, Any]) -> tuple[list[Listing], dict]:
+    """Store every card, score each one with the deal filter, record the decision, pick the best to open."""
     conn = db.connect()
     try:
-        stats: dict[str, Any] = _store(conn, cards)
         values = pipeline.MarketValues(conn, cfg)
-        scored: list[tuple[CardScore, Listing]] = []
+        scored: list[tuple[int, int, Listing]] = []           # (profit_at_ask, card_log id, card)
         reasons: dict[str, int] = {}
         for card in cards:
-            if db.known_price(conn, name, card.source_id) is not None:   # already read at this price
-                reasons["already read"] = reasons.get("already read", 0) + 1
-                continue
-            row = db.get_listing(conn, db.upsert_listing(conn, card)[0])
+            already_read = db.known_price(conn, name, card.source_id) == card.price
+            lid = _store(conn, card)
+            row = db.get_listing(conn, lid)
             miles = pipeline.miles_for(row, cfg)
-            value, _ = values.fixed_value(card.title, card.year, card.mileage)
+            value, comps = values.fixed_value(card.title, card.year, card.mileage)
             sc = score_card(title=card.title, price=card.price, road_miles=miles, fixed_value=value, cfg=cfg)
-            key = sc.reason.split(" (")[0] if not sc.ok else "worth opening"
+            if already_read:
+                decision, reason = "skip", "already read at this price"
+            else:
+                decision, reason = ("open" if sc.ok else "skip"), sc.reason
+            key = reason.split(" (")[0]
             reasons[key] = reasons.get(key, 0) + 1
-            if sc.ok:
-                scored.append((sc, card))
+            cid = db.log_card(conn, run_id, lid, price=card.price, year=card.year,
+                              model=fit.normalize_model(card.title), fixed_value=value, comps=comps,
+                              ratio=sc.ratio, profit_at_ask=sc.profit_at_ask, road_miles=miles,
+                              decision=decision, reason=reason)
+            if decision == "open":
+                scored.append((sc.profit_at_ask or 0, cid, card))
+        scored.sort(key=lambda x: -x[0])
+        budget = cfg["deal_filter"]["max_reads_per_scan"]
+        picked = []
+        for rank, (profit, cid, card) in enumerate(scored[:budget], 1):
+            db.mark_picked(conn, cid, rank)
+            picked.append(card)
+            log.info("open #%d: %s $%s (~$%s profit at ask)", rank, card.title, card.price, profit)
         conn.commit()
-        scored.sort(key=lambda x: -(x[0].profit_at_ask or 0))
-        budget = cfg["deal_filter"].get("max_reads_per_scan", 10)
-        picked = [c for _, c in scored[:budget]]
-        for sc, c in scored[:budget]:
-            log.info("open: %s $%s (%.0f%% of ~$%s, ~$%s profit at ask)", c.title, c.price,
-                     100 * (sc.ratio or 0), sc.fixed_value, sc.profit_at_ask)
-        stats["cards"] = reasons
-        stats["queued_deals"] = len(scored)
-        return picked, stats
+        return picked, {"cards": len(cards), "decisions": reasons, "worth_opening": len(scored),
+                        "opened": len(picked)}
     finally:
         conn.close()
 
 
-def store_and_analyze(name: str, listings: list[Listing], cfg: Mapping[str, Any]) -> dict[str, Any]:
+def store_and_analyze(name: str, run_id: int, listings: list[Listing], cfg: Mapping[str, Any]) -> dict:
     conn = db.connect()
     try:
-        stats: dict[str, Any] = {"read": len(listings)}
-        _store(conn, listings)
+        ids = [_store(conn, listing) for listing in listings]
         db.expire_stale(conn, name)
         conn.commit()
-        stats.update(pipeline.run(conn, cfg, limit=200))
+        stats = pipeline.run(conn, cfg, limit=200)
+        for lid in ids:
+            db.log_read(conn, run_id, lid)
+        conn.commit()
         return stats
     finally:
         conn.close()
 
 
-def save_snapshot(name: str, stats: dict[str, Any]) -> None:
+def _finish(run_id: int, name: str, status: str, stats: dict) -> None:
     with db.session() as conn:
-        db.save_scan(conn, name, stats, market.snapshot(conn, name))
+        db.finish_run(conn, run_id, status, stats)
+        if status == "ok":
+            db.save_scan(conn, name, stats, market.snapshot(conn, name))
 
 
 async def run_collector(name: str, cfg: Mapping[str, Any], *, read: bool = True) -> dict[str, Any]:
     collector = _collector(name)
-    stats: dict[str, Any] = {"site": name, "blocked": False}
-    async with browser(name) as ctx:
-        page = await first_page(ctx)
-        try:
-            cards = await collector.search(page)
-            picked, plan = await asyncio.to_thread(plan_reads, name, cards, cfg)
+    with db.session() as conn:
+        run_id = db.start_run(conn, name, _code_rev(), _settings_snapshot(cfg))
+    stats: dict[str, Any] = {"site": name, "run_id": run_id, "blocked": False}
+    log_conn = db.connect()
+
+    def on_search(search, found, seconds, error):
+        hits = [(c.source_id, c.price, is_candidate(c)) for c in found]
+        db.log_search(log_conn, run_id, {**asdict(search), "url": search.url()}, hits, seconds, error)
+        log_conn.commit()
+
+    try:
+        async with browser(name) as ctx:
+            page = await first_page(ctx)
+            cards = await collector.search(page, on_search)
+            picked, plan = await asyncio.to_thread(plan_reads, name, run_id, cards, cfg)
             stats.update(plan)
             details = await collector.read(page, picked) if read else []
-        except BotCheck as exc:
-            log.warning("%s: %s", name, exc)
-            stats["blocked"] = True
-            return stats
-    stats.update(await asyncio.to_thread(store_and_analyze, name, details, cfg))
-    await asyncio.to_thread(save_snapshot, name, stats)
+        stats.update(await asyncio.to_thread(store_and_analyze, name, run_id, details, cfg))
+        await asyncio.to_thread(_finish, run_id, name, "ok", stats)
+    except BotCheck as exc:
+        log.warning("%s: %s", name, exc)
+        stats["blocked"] = True
+        await asyncio.to_thread(_finish, run_id, name, "blocked", stats)
+    except Exception as exc:
+        stats["error"] = f"{type(exc).__name__}: {exc}"[:300]
+        await asyncio.to_thread(_finish, run_id, name, "error", stats)
+        raise
+    finally:
+        log_conn.close()
     return stats

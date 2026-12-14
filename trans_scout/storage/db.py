@@ -77,6 +77,53 @@ _MIGRATIONS = [
         market TEXT NOT NULL
     );
     """,
+    # v5: tuning data. Every scan, search, card decision and listing read is kept so the search plan,
+    # deal filter and resale model can be optimized from real outcomes later (see trans_scout/report.py).
+    """
+    CREATE TABLE scan_runs (
+        id INTEGER PRIMARY KEY,
+        site TEXT NOT NULL,
+        started_at TEXT NOT NULL,
+        finished_at TEXT,
+        status TEXT NOT NULL DEFAULT 'running',     -- running | ok | blocked | error
+        code_rev TEXT,
+        settings TEXT NOT NULL,                     -- deal_filter + market_value + valuation at scan time
+        stats TEXT
+    );
+    CREATE TABLE search_log (
+        id INTEGER PRIMARY KEY,
+        run_id INTEGER NOT NULL REFERENCES scan_runs(id),
+        kind TEXT NOT NULL, target TEXT NOT NULL,
+        min_year INTEGER, max_year INTEGER, min_price INTEGER, max_price INTEGER, sort TEXT,
+        url TEXT NOT NULL, seconds REAL, cards INTEGER NOT NULL, in_scope INTEGER NOT NULL,
+        new_listings INTEGER, error TEXT
+    );
+    CREATE TABLE search_hits (
+        search_id INTEGER NOT NULL REFERENCES search_log(id),
+        source_id TEXT NOT NULL, position INTEGER NOT NULL, price INTEGER, in_scope INTEGER NOT NULL,
+        PRIMARY KEY (search_id, source_id)
+    );
+    CREATE TABLE card_log (
+        id INTEGER PRIMARY KEY,
+        run_id INTEGER NOT NULL REFERENCES scan_runs(id),
+        listing_id INTEGER NOT NULL REFERENCES listings(id),
+        price INTEGER, year INTEGER, model TEXT, fixed_value INTEGER, comps INTEGER, ratio REAL,
+        profit_at_ask INTEGER, road_miles REAL, decision TEXT NOT NULL, reason TEXT NOT NULL,
+        picked INTEGER NOT NULL DEFAULT 0, pick_rank INTEGER
+    );
+    CREATE TABLE read_log (
+        id INTEGER PRIMARY KEY,
+        run_id INTEGER NOT NULL REFERENCES scan_runs(id),
+        listing_id INTEGER NOT NULL REFERENCES listings(id),
+        read_at TEXT NOT NULL, ok INTEGER NOT NULL, desc_chars INTEGER, photos INTEGER,
+        general_category INTEGER, trans_failure TEXT, afm_failure TEXT, is_parts INTEGER,
+        already_fixed INTEGER, grade TEXT, is_target INTEGER, fast_sale INTEGER, target INTEGER,
+        walk_away INTEGER, summary TEXT
+    );
+    CREATE INDEX card_log_run ON card_log(run_id);
+    CREATE INDEX card_log_listing ON card_log(listing_id);
+    CREATE INDEX read_log_listing ON read_log(listing_id);
+    """,
 ]
 
 
@@ -202,8 +249,9 @@ def set_model(conn: sqlite3.Connection, listing_id: int, model: str | None) -> N
 
 
 def save_analysis(conn: sqlite3.Connection, listing_id: int, analysis: Analysis, version: str,
-                  fitment: dict | None) -> None:
+                  fitment: dict | None, is_parts: bool = False) -> None:
     payload = asdict(analysis)
+    payload["is_parts"] = is_parts
     payload["trans_failure"] = analysis.trans_failure.value
     payload["afm_failure"] = analysis.afm_failure.value
     conn.execute("UPDATE listings SET analysis=?, analysis_version=?, analyzed_at=?, fitment=? WHERE id=?",
@@ -349,3 +397,58 @@ def market_comp_rows(conn: sqlite3.Connection, source: str | None = None, days: 
         q += " AND source=?"
         args.append(source)
     return conn.execute(q, args).fetchall()
+
+
+# ---------------- tuning data ----------------
+def start_run(conn: sqlite3.Connection, site: str, code_rev: str | None, settings_json: str) -> int:
+    cur = conn.execute("INSERT INTO scan_runs (site, started_at, code_rev, settings) VALUES (?,?,?,?)",
+                       (site, now(), code_rev, settings_json))
+    return int(cur.lastrowid)
+
+
+def finish_run(conn: sqlite3.Connection, run_id: int, status: str, stats: dict) -> None:
+    conn.execute("UPDATE scan_runs SET finished_at=?, status=?, stats=? WHERE id=?",
+                 (now(), status, json.dumps(stats), run_id))
+
+
+def log_search(conn: sqlite3.Connection, run_id: int, s: dict, hits: list[tuple[str, int | None, bool]],
+               seconds: float, error: str | None) -> int:
+    known = {r[0] for r in conn.execute("SELECT source_id FROM listings WHERE source='facebook'")} if hits else set()
+    cur = conn.execute(
+        "INSERT INTO search_log (run_id, kind, target, min_year, max_year, min_price, max_price, sort, url, seconds,"
+        " cards, in_scope, new_listings, error) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        (run_id, s["kind"], s["target"], s["min_year"], s["max_year"], s["min_price"], s["max_price"], s["sort"],
+         s["url"], round(seconds, 1), len(hits), sum(h[2] for h in hits),
+         sum(1 for h in hits if h[2] and h[0] not in known), error))
+    sid = int(cur.lastrowid)
+    conn.executemany("INSERT OR IGNORE INTO search_hits (search_id, source_id, position, price, in_scope) VALUES (?,?,?,?,?)",
+                     [(sid, h[0], i, h[1], int(h[2])) for i, h in enumerate(hits)])
+    return sid
+
+
+def log_card(conn: sqlite3.Connection, run_id: int, listing_id: int, **f: Any) -> int:
+    cols = ["run_id", "listing_id", *f]
+    cur = conn.execute(f"INSERT INTO card_log ({', '.join(cols)}) VALUES ({', '.join('?' * len(cols))})",
+                       (run_id, listing_id, *f.values()))
+    return int(cur.lastrowid)
+
+
+def mark_picked(conn: sqlite3.Connection, card_log_id: int, rank: int) -> None:
+    conn.execute("UPDATE card_log SET picked=1, pick_rank=? WHERE id=?", (rank, card_log_id))
+
+
+def log_read(conn: sqlite3.Connection, run_id: int, listing_id: int) -> None:
+    """Snapshot what reading this listing produced (after analysis + valuation)."""
+    r = get_listing(conn, listing_id)
+    a = json.loads(r["analysis"] or "{}")
+    v = json.loads(r["valuation"] or "{}") if r["valuation"] else {}
+    desc = r["description"] or ""
+    conn.execute(
+        "INSERT INTO read_log (run_id, listing_id, read_at, ok, desc_chars, photos, general_category, trans_failure,"
+        " afm_failure, is_parts, already_fixed, grade, is_target, fast_sale, target, walk_away, summary)"
+        " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        (run_id, listing_id, now(), int(bool(desc)), len(desc), len(json.loads(r["photos"] or "[]")),
+         int(desc.startswith("[Posted in Marketplace's general category")), a.get("trans_failure"),
+         a.get("afm_failure"), int(r["analysis_version"] == "skipped" or bool(a.get("is_parts"))),
+         int(bool(a.get("already_fixed"))), a.get("grade"), r["is_target"], v.get("fast_sale"),
+         v.get("target"), v.get("walk_away"), (a.get("summary") or "")[:300]))

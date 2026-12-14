@@ -43,6 +43,7 @@ max_price_ratio = 0.60      # asking / realistic fixed value; above this it's pr
 min_price = 400             # $1, $100, $123 placeholders are not real prices
 max_road_miles = 400        # ABSOLUTE cap
 assumed_repair = 1500       # worst case before the AI has read the listing
+max_reads_per_scan = 10     # listings opened per scan, best profit-at-asking-price first
 
 [valuation]
 comp_percentile = 10        # fast_sale = this percentile of private-party running comps

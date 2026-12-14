@@ -97,7 +97,7 @@ def evaluate(conn: sqlite3.Connection, row: sqlite3.Row, cfg: Mapping[str, Any],
     analysis, is_parts = (analyze or reader.analyze)(listing, cfg)   # LLMError propagates to run()
     if analysis.engine_liters and not liters:
         fitment = fit.table().lookup(model, listing.year, analysis.engine_liters) or fitment
-    db.save_analysis(conn, row["id"], analysis, reader.VERSION, asdict(fitment))
+    db.save_analysis(conn, row["id"], analysis, reader.VERSION, asdict(fitment), is_parts=is_parts)
     if is_parts:
         db.save_valuation(conn, row["id"], None, None, is_target=False)
         return False
