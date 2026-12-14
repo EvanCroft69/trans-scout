@@ -25,10 +25,11 @@ log = logging.getLogger(__name__)
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def _collector(name: str) -> Any:
+def _collector(name: str, cfg: Mapping[str, Any]) -> Any:
     if name == "facebook":
         from trans_scout.collectors.facebook import FacebookCollector
-        return FacebookCollector()
+        s = cfg["facebook_safety"]
+        return FacebookCollector(tuple(s["search_pause"]), tuple(s["read_pause"]), s["empty_streak"])
     if name == "ksl":
         raise ValueError("KSL is parked (it blocks automated browsers); see PLAN.md")
     raise ValueError(f"unknown collector {name!r}")
@@ -60,7 +61,8 @@ def _store(conn, listing: Listing) -> int:
     return lid
 
 
-def plan_reads(name: str, run_id: int, cards: list[Listing], cfg: Mapping[str, Any]) -> tuple[list[Listing], dict]:
+def plan_reads(name: str, run_id: int, cards: list[Listing], cfg: Mapping[str, Any],
+               max_reads: int | None = None) -> tuple[list[Listing], dict]:
     """Store every card, score each one with the deal filter, record the decision, pick the best to open."""
     conn = db.connect()
     try:
@@ -88,6 +90,9 @@ def plan_reads(name: str, run_id: int, cards: list[Listing], cfg: Mapping[str, A
                 scored.append((sc.profit_at_ask or 0, cid, card))
         scored.sort(key=lambda x: -x[0])
         budget = cfg["deal_filter"]["max_reads_per_scan"]
+        if max_reads is not None and max_reads < budget:
+            log.warning("%s: daily page budget leaves %d reads", name, max_reads)
+            budget = max_reads
         picked = []
         for rank, (profit, cid, card) in enumerate(scored[:budget], 1):
             db.mark_picked(conn, cid, rank)
@@ -115,6 +120,10 @@ def store_and_analyze(name: str, run_id: int, listings: list[Listing], cfg: Mapp
         conn.close()
 
 
+def plan_searches_done(conn, run_id: int) -> list:
+    return conn.execute("SELECT id FROM search_log WHERE run_id=?", (run_id,)).fetchall()
+
+
 def _finish(run_id: int, name: str, status: str, stats: dict) -> None:
     with db.session() as conn:
         db.finish_run(conn, run_id, status, stats)
@@ -122,8 +131,10 @@ def _finish(run_id: int, name: str, status: str, stats: dict) -> None:
             db.save_scan(conn, name, stats, market.snapshot(conn, name))
 
 
-async def run_collector(name: str, cfg: Mapping[str, Any], *, read: bool = True) -> dict[str, Any]:
-    collector = _collector(name)
+async def run_collector(name: str, cfg: Mapping[str, Any], *, read: bool = True,
+                        page_budget: int | None = None) -> dict[str, Any]:
+    """One scan. page_budget caps page loads (searches + listing views) for account safety."""
+    collector = _collector(name, cfg)
     with db.session() as conn:
         run_id = db.start_run(conn, name, _code_rev(), _settings_snapshot(cfg))
     stats: dict[str, Any] = {"site": name, "run_id": run_id, "blocked": False}
@@ -137,8 +148,11 @@ async def run_collector(name: str, cfg: Mapping[str, Any], *, read: bool = True)
     try:
         async with browser(name) as ctx:
             page = await first_page(ctx)
-            cards = await collector.search(page, on_search)
-            picked, plan = await asyncio.to_thread(plan_reads, name, run_id, cards, cfg)
+            cards = await collector.search(page, on_search, budget=page_budget)
+            max_reads = None
+            if page_budget is not None:
+                max_reads = max(0, page_budget - len(plan_searches_done(log_conn, run_id)))
+            picked, plan = await asyncio.to_thread(plan_reads, name, run_id, cards, cfg, max_reads)
             stats.update(plan)
             details = await collector.read(page, picked) if read else []
         stats.update(await asyncio.to_thread(store_and_analyze, name, run_id, details, cfg))
@@ -146,6 +160,7 @@ async def run_collector(name: str, cfg: Mapping[str, Any], *, read: bool = True)
     except BotCheck as exc:
         log.warning("%s: %s", name, exc)
         stats["blocked"] = True
+        stats["block_reason"] = str(exc)
         await asyncio.to_thread(_finish, run_id, name, "blocked", stats)
     except Exception as exc:
         stats["error"] = f"{type(exc).__name__}: {exc}"[:300]

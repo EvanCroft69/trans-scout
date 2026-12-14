@@ -85,10 +85,21 @@ enabled = ["facebook"]   # KSL blocks automated browsers (PerimeterX); add back 
 
 [cadence]                   # minutes between runs
 ksl = 20
-facebook_min = 45
+facebook_min = 45           # (superseded by [facebook_safety])
 facebook_max = 75
-facebook_hours = [6, 23]
+facebook_hours = [7, 22]
 copart_per_day = 4
+
+[facebook_safety]           # account protection. These limits beat every other cadence setting.
+max_scans_per_day = 6       # full scans per day
+warmup_days = 7             # first week after the bot's first scan:
+warmup_scans_per_day = 4    #   fewer scans while the account builds normal-looking history
+gap_minutes = [120, 180]    # random wait after a scan ends before the next starts
+max_page_loads_per_day = 330  # searches + listing views, all scans combined; the scan stops early at the cap
+search_pause = [12, 30]     # seconds between searches
+read_pause = [25, 60]       # seconds between opening listings
+empty_streak = 3            # this many searches in a row with 0 results = quiet throttling -> stop + back off
+backoff_hours = [6, 24, 72] # 1st, 2nd, 3rd+ block within 7 days
 
 [messaging]
 approve_mode = true

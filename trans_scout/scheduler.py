@@ -4,32 +4,15 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-import random
 from datetime import datetime, timedelta
 from typing import Any, Mapping
 
+from trans_scout import safety
 from trans_scout.collect import run_collector
 from trans_scout.notify.ntfy import push
 from trans_scout.storage import db
 
 log = logging.getLogger(__name__)
-BACKOFF = {"ksl": timedelta(hours=2), "facebook": timedelta(hours=6)}
-
-
-def next_delay(site: str, cfg: Mapping[str, Any], now: datetime) -> timedelta:
-    c = cfg["cadence"]
-    if site == "ksl":
-        return timedelta(minutes=c["ksl"] * random.uniform(0.8, 1.3))
-    minutes = random.uniform(c["facebook_min"], c["facebook_max"])
-    start, end = c["facebook_hours"]
-    nxt = now + timedelta(minutes=minutes)
-    if not (start <= nxt.hour < end):
-        day = nxt if nxt.hour >= start else nxt - timedelta(days=1)
-        morning = (day + timedelta(days=1)).replace(hour=start, minute=random.randint(0, 40), second=0)
-        return morning - now
-    return nxt - now
-
-
 def is_hot(row: Any) -> bool:
     """Hot = profitable even at the seller's asking price."""
     v = json.loads(row["valuation"] or "{}")
@@ -57,30 +40,41 @@ def notify_new_leads(cfg: Mapping[str, Any]) -> int:
 
 
 async def run_forever(cfg: Mapping[str, Any]) -> None:
-    start = datetime.now()
-    start_hour, end_hour = cfg["cadence"]["facebook_hours"]
-    fb_first = start + timedelta(minutes=5)
-    if not (start_hour <= fb_first.hour < end_hour):
-        fb_first = start + next_delay("facebook", cfg, start)
-    due = {k: v for k, v in {"ksl": start, "facebook": fb_first}.items() if k in cfg["sources"]["enabled"]}
-    if not due:
-        raise SystemExit("no sources enabled in settings.toml [sources]")
+    """Facebook only (KSL parked). Every scan is gated by trans_scout.safety: hours, daily scan and page-view
+    caps, warm-up week, and escalating backoff after any block or quiet throttling."""
+    if "facebook" not in cfg["sources"]["enabled"]:
+        raise SystemExit("facebook is not enabled in settings.toml [sources]")
+    now = datetime.now()
+    due = now + timedelta(minutes=5) if safety.in_hours(now, cfg) else safety.next_morning(now, cfg)
     while True:
         now = datetime.now()
-        site = min(due, key=due.get)
-        if due[site] > now:
-            await asyncio.sleep(min(60, (due[site] - now).total_seconds()))
+        if due > now:
+            await asyncio.sleep(min(60, (due - now).total_seconds()))
+            continue
+        if not safety.in_hours(now, cfg):
+            due = safety.next_morning(now, cfg)
+            continue
+        with db.session() as conn:
+            use = safety.usage(conn, "facebook", now)
+        ok, why = safety.may_scan(use, cfg, now)
+        if not ok:
+            log.info("facebook: daily limit reached (%s); next scan tomorrow", why)
+            due = safety.next_morning(now + timedelta(hours=1), cfg)
             continue
         try:
-            stats = await run_collector(site, cfg)
-            log.info("run %s: %s", site, stats)
+            stats = await run_collector("facebook", cfg, page_budget=safety.page_budget(use, cfg))
+            log.info("run facebook: %s", stats)
             if stats.get("blocked"):
+                with db.session() as conn:
+                    wait = safety.backoff(safety.usage(conn, "facebook", datetime.now()), cfg)
                 await asyncio.to_thread(
-                    push, f"{site.upper()} needs you",
-                    f"{site} showed a bot check. Run: python -m trans_scout login {site}", cfg, priority="high")
-                due[site] = datetime.now() + BACKOFF[site]
+                    push, "Facebook pushed back",
+                    f"{stats.get('block_reason', 'bot check')}. Scanning paused {int(wait.total_seconds() // 3600)} h. "
+                    "If it asks you to log in or confirm it's you: python -m trans_scout login facebook",
+                    cfg, priority="high")
+                due = datetime.now() + wait
                 continue
             await asyncio.to_thread(notify_new_leads, cfg)
-        except Exception:  # keep the loop alive; the next run retries
-            log.exception("run %s failed", site)
-        due[site] = datetime.now() + next_delay(site, cfg, datetime.now())
+        except Exception:  # keep the loop alive; the next scan retries
+            log.exception("facebook scan failed")
+        due = safety.next_scan_at(datetime.now(), cfg)

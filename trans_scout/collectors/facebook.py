@@ -98,8 +98,12 @@ def _int(text: str | None) -> int | None:
 def check_blocked(text: str, url: str) -> None:
     if "/checkpoint/" in url or "/login" in url:
         raise BotCheck(f"Facebook checkpoint or logged out ({url})")
-    if "You're Temporarily Blocked" in text or "temporarily blocked" in text.lower():
-        raise BotCheck("Facebook temporary block")
+    low = text.lower()
+    for phrase in ("temporarily blocked", "you're going too fast", "you’re going too fast", "misusing this feature",
+                   "we limit how often", "confirm it's you", "confirm it’s you", "confirm your identity",
+                   "security check", "suspicious activity", "your account has been locked"):
+        if phrase in low:
+            raise BotCheck(f"Facebook warning: '{phrase}'")
 
 
 def parse_card(href: str, text: str) -> Listing | None:
@@ -223,11 +227,20 @@ class FacebookCollector:
                  .filter(i => i.naturalWidth >= 400).map(i => i.src))]"""))
         return parse_detail(text, card, photos)
 
+    def __init__(self, search_pause: tuple[float, float] = (12, 30), read_pause: tuple[float, float] = (25, 60),
+                 empty_streak: int = 3):
+        self.search_pause, self.read_pause, self.empty_streak = search_pause, read_pause, empty_streak
+
     async def search(self, page: Page, on_search: Callable[[Search, list[Listing], float, str | None], None]
-                     | None = None) -> list[Listing]:
-        """Phase 1: the full scan. on_search(search, cards, seconds, error) records each search for tuning."""
+                     | None = None, budget: int | None = None) -> list[Listing]:
+        """Phase 1: the full scan, up to `budget` page loads. on_search(search, cards, seconds, error) records
+        each search. Several empty searches in a row = Facebook quietly throttling: stop (BotCheck)."""
         searches = plan_searches()
+        if budget is not None and budget < len(searches):
+            log.warning("facebook: page budget %d < %d searches; deal searches run first", budget, len(searches))
+            searches = searches[:max(budget, 0)]
         cards: dict[str, Listing] = {}
+        empty = 0
         for i, search in enumerate(searches):
             started, found, error = time.monotonic(), [], None
             try:
@@ -242,9 +255,12 @@ class FacebookCollector:
                     cards.setdefault(card.source_id, card)
             if on_search:
                 on_search(search, found, time.monotonic() - started, error)
+            empty = empty + 1 if not found else 0
+            if empty >= self.empty_streak:
+                raise BotCheck(f"{empty} searches in a row returned nothing (quiet throttling?)")
             log.info("facebook: %s: %d cards, %d in scope", search.label, len(found), sum(map(is_candidate, found)))
             if i < len(searches) - 1:
-                await pause(8, 20)
+                await pause(*self.search_pause)
         log.info("facebook: %d in-scope cards from %d searches", len(cards), len(searches))
         return list(cards.values())
 
@@ -252,7 +268,7 @@ class FacebookCollector:
         """Phase 2: open the chosen listings, slowly."""
         results = []
         for card in picked:
-            await pause(20, 60)       # long, random gaps between listing views
+            await pause(*self.read_pause)     # long, random gaps between listing views
             try:
                 results.append(await self._detail(page, card))
             except BotCheck:
