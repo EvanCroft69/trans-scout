@@ -30,13 +30,16 @@ class CardScore:
 
 def score_card(*, title: str, price: int | None, road_miles: float | None,
                fixed_value: int | None, cfg: Mapping[str, Any], year: int | None = None,
-               reposts: int = 1) -> CardScore:
+               reposts: int = 1, scope: tuple[bool, str] = (True, ""),
+               cheapest_repair: int | None = None) -> CardScore:
     """reposts: how many listings in this scan share this title and price (scammers repost across cities)."""
     f = cfg["deal_filter"]
     if price is None or price < f["min_price"] or PLACEHOLDER.fullmatch(str(price)):
         return CardScore(False, "placeholder price")
     if NOT_A_SALE.search(title):
         return CardScore(False, "not a vehicle for sale")
+    if not scope[0]:
+        return CardScore(False, f"out of scope: {scope[1]}")
     if road_miles is not None and road_miles > f["max_road_miles"]:
         return CardScore(False, f"{round(road_miles)} road mi > {f['max_road_miles']} cap")
     if not fixed_value:
@@ -50,4 +53,23 @@ def score_card(*, title: str, price: int | None, road_miles: float | None,
         return CardScore(False, f"too cheap to be real ({ratio:.0%} of value, likely scam)", ratio, profit, fixed_value)
     if ratio > f["max_price_ratio"]:
         return CardScore(False, f"priced like a runner ({ratio:.0%} of value)", ratio, profit, fixed_value)
+    # Best case: the cheapest failure this model can have, and the seller takes a deep lowball. If even that
+    # can't clear the minimum profit, reading the listing is a wasted page view.
+    p = cfg["profit"]
+    best_walk = round(fixed_value - (cheapest_repair or f["assumed_repair"]) - transport_cost(miles, cfg)
+                      - cfg["selling"]["cost"] - max(p["min_floor"], p["min_pct_of_sale"] * fixed_value))
+    floor = max(p["opening_floor"], f["lowball_floor_pct"] * price)
+    if best_walk < floor:
+        return CardScore(False, f"can't clear min profit even at a lowball (max pay ${best_walk})", ratio,
+                         profit, fixed_value)
     return CardScore(True, "cheap for its model", ratio, profit, fixed_value)
+
+
+def priority(*, problem_title: bool, problem_search: bool, ratio: float | None, profit: int | None,
+             cheap_ratio: float) -> tuple:
+    """Sort key for opening cards, best first. Titles that name a problem beat cards a problem-keyword search
+    surfaced, which beat merely cheap cards; a cheap running truck is the most common wasted read."""
+    tier = 3 if problem_title else 2 if problem_search else 1 if (ratio or 1) <= cheap_ratio else 0
+    if tier >= 2:
+        return (tier, profit or 0)
+    return (tier, -(ratio or 1))

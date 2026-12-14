@@ -73,7 +73,7 @@ def offer_blockers(row: Any, cfg: Mapping[str, Any]) -> list[str]:
         why.append("no photo graded yet")
     if (a.get("confidence") or 0) < n["min_confidence"]:
         why.append("AI not sure enough it failed")
-    if f.get("platform") in ("GMT800", "GMT900", "K2XX") and f.get("platform") not in cap["generations"]:
+    if f.get("platform") in ("GMT800", "GMT900", "K2XX", "T1XX") and f.get("platform") not in cap["generations"]:
         why.append(f"{f.get('platform')} switched off in settings")
     if "stage" in row.keys() and row["stage"] not in (None, "lead"):
         why.append(f"deal is already '{row['stage']}'")

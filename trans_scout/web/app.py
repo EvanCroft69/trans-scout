@@ -78,7 +78,7 @@ def card(row: Any) -> dict[str, Any]:
         "seller_type": row["seller_type"],
         "over_budget": bool(v) and v.get("opening", 0) > settings()["capital"]["max_spend_per_vehicle"],
         "gen_off": bool(f) and f.get("platform") not in settings()["capital"]["generations"]
-                   and f.get("platform") in ("GMT800", "GMT900", "K2XX"),
+                   and f.get("platform") in ("GMT800", "GMT900", "K2XX", "T1XX"),
     }
 
 

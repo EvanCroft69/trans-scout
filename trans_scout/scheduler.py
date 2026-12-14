@@ -49,10 +49,18 @@ async def run_forever(cfg: Mapping[str, Any]) -> None:
     now = datetime.now()
     due = now + timedelta(minutes=5) if safety.in_hours(now, cfg) else safety.next_morning(now, cfg)
     msg_due = now + timedelta(minutes=2)
+    scan_delayed = 0.0                                   # minutes this scan has waited for a live conversation
     while True:
         now = datetime.now()
+        hot = messaging.is_hot(cfg, now)
+        if hot and msg_due > messaging.next_check(now, cfg, hot=True):
+            msg_due = messaging.next_check(now, cfg, hot=True)   # a seller just replied: answer within minutes
+        if due <= now and hot and scan_delayed < cfg["messaging"]["hot_max_scan_delay"]:
+            due = now + timedelta(minutes=10)            # don't disappear into a 35-minute scan mid-conversation
+            scan_delayed += 10
+            log.info("scan held 10 min for a live conversation")
         if due > now and msg_due <= now:
-            msg_due = messaging.next_check(now, cfg)
+            msg_due = messaging.next_check(now, cfg, hot=hot)
             try:
                 mstats = await messaging.tick(cfg)
                 if mstats.get("sent") or mstats.get("drafted"):
@@ -78,6 +86,7 @@ async def run_forever(cfg: Mapping[str, Any]) -> None:
             log.info("facebook: daily limit reached (%s); next scan tomorrow", why)
             due = safety.next_morning(now + timedelta(hours=1), cfg)
             continue
+        scan_delayed = 0.0
         try:
             stats = await run_collector("facebook", cfg, page_budget=safety.page_budget(use, cfg))
             log.info("run facebook: %s", stats)

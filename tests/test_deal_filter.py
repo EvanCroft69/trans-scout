@@ -35,7 +35,8 @@ def test_unknown_distance_priced_at_cap():
 def test_scams_skipped():
     r = score_card(title="2018 Chevrolet Suburban LTZ", price=1000, road_miles=50, fixed_value=15000, cfg=CFG, year=2018)
     assert not r.ok and "scam" in r.reason
-    old = score_card(title="2001 Chevrolet Tahoe", price=500, road_miles=50, fixed_value=4000, cfg=CFG, year=2001)
+    old = score_card(title="2001 Chevrolet Tahoe", price=500, road_miles=50, fixed_value=4000, cfg=CFG, year=2001,
+                     cheapest_repair=600)
     assert old.ok                                   # cheap old trucks are real
     dup = score_card(title="2015 Chevrolet tahoe LT", price=2520, road_miles=50, fixed_value=13000, cfg=CFG,
                      year=2015, reposts=3)
@@ -47,3 +48,29 @@ def test_problem_words():
     assert PROBLEM_WORDS.search("2008 Tahoe needs transmission")
     assert PROBLEM_WORDS.search("Silverado mechanics special as-is")
     assert not PROBLEM_WORDS.search("2012 Silverado LTZ crew cab")
+
+
+def test_no_profit_even_at_lowball_is_skipped():
+    # 2001 Tahoe worth $3,000 fixed: 3000 - 600 - 44 - 150 - 2000 = $206 max pay, under the $500 floor
+    r = score_card(title="2001 Chevrolet Tahoe", price=1200, road_miles=50, fixed_value=3000, cfg=CFG, year=2001,
+                   cheapest_repair=600)
+    assert not r.ok and "min profit" in r.reason
+    ok = score_card(title="2001 Chevrolet Tahoe", price=800, road_miles=50, fixed_value=4000, cfg=CFG, year=2001,
+                    cheapest_repair=600)
+    assert ok.ok
+
+
+def test_out_of_scope_card_skipped():
+    r = score_card(title="2003 Silverado 3500 duramax", price=3000, road_miles=50, fixed_value=15000, cfg=CFG,
+                   year=2003, scope=(False, "diesel (Allison, not ours)"))
+    assert not r.ok and r.reason.startswith("out of scope")
+
+
+def test_priority_tiers():
+    from trans_scout.pricing.deal_filter import priority
+    title = priority(problem_title=True, problem_search=False, ratio=0.5, profit=1000, cheap_ratio=0.35)
+    search = priority(problem_title=False, problem_search=True, ratio=0.2, profit=9000, cheap_ratio=0.35)
+    cheap = priority(problem_title=False, problem_search=False, ratio=0.2, profit=9000, cheap_ratio=0.35)
+    cheaper = priority(problem_title=False, problem_search=False, ratio=0.1, profit=100, cheap_ratio=0.35)
+    plain = priority(problem_title=False, problem_search=False, ratio=0.5, profit=9000, cheap_ratio=0.35)
+    assert title > search > cheaper > cheap > plain

@@ -62,3 +62,30 @@ def test_hd_6l90(table):
 def test_not_in_table(table):
     assert table.lookup("silverado 1500", 1995, 5.7) is None
     assert table.lookup("accord", 2010, 2.4) is None
+
+
+@pytest.mark.parametrize("title, year, ok", [
+    ("2015 Chevrolet silverado (classic) 1500 crew cab", 2015, True),   # FB's "(classic)" label is not the platform
+    ("2003 Chevrolet silverado 3500 duramax diesel", 2003, False),
+    ("2015 Chevrolet camaro LS Coupe 2D", 2015, False),                 # V6 = 6L50
+    ("2013 Chevrolet camaro SS", 2013, True),
+    ("2000 Chevrolet camaro Coupe 2D", 2000, True),                      # 4L60E either engine
+    ("2002 Chevrolet corvette", 2002, True),
+    ("1999 Chevrolet tahoe LS", 1999, True),
+    ("2005 Cadillac escalade esv", 2005, True),
+    ("2006 Chevrolet silverado 2500 hd lt3", 2006, False),              # 4L80E
+    ("2012 GMC sierra 2500 4x4", 2012, True),                            # gas 6.0 = 6L90E
+    ("2020 GMC sierra 1500 Elevation", 2020, True),                      # 4.3/5.3 L82 = 6L80E
+    ("2017 Chevrolet camaro 2SS", 2017, False),                          # 8L90
+])
+def test_card_in_scope(title, year, ok):
+    from trans_scout.analysis.fitment import card_in_scope
+    assert card_in_scope(title, year)[0] is ok
+
+
+def test_cheapest_repair():
+    from trans_scout.analysis.fitment import cheapest_repair
+    rep = {"6L80E": 1500, "6L90E": 1500, "4L60E": 600, "4L65E": 600, "afm": 1000}
+    assert cheapest_repair("2003 Chevrolet tahoe", 2003, rep) == 600
+    assert cheapest_repair("2012 Chevrolet silverado 1500 5.3", 2012, rep) == 1000  # AFM cheaper than the 6L80E
+    assert cheapest_repair("2012 GMC sierra 2500", 2012, rep) == 1500

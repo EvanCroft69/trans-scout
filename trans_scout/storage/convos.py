@@ -55,6 +55,15 @@ def by_status(conn: sqlite3.Connection, *statuses: str) -> list[sqlite3.Row]:
     return conn.execute(q, statuses).fetchall()
 
 
+def hot(conn: sqlite3.Connection, since_utc: str) -> list[sqlite3.Row]:
+    """Conversations a seller replied in since `since_utc`, or with an approved reply waiting to go out."""
+    return conn.execute(
+        "SELECT DISTINCT c.id FROM conversations c LEFT JOIN messages m ON m.conversation_id=c.id "
+        "AND m.direction='out' AND m.status='approved' AND m.kind != 'opener' "
+        "WHERE c.status IN ('offered','negotiating','needs_user','agreed') "
+        "AND (c.last_in_at >= ? OR m.id IS NOT NULL)", (since_utc,)).fetchall()
+
+
 def add_message(conn: sqlite3.Connection, conv_id: int, direction: str, kind: str, text: str, *,
                 status: str, price: int | None = None, variant: int | None = None, intent: str | None = None) -> int:
     ts = now()

@@ -46,7 +46,10 @@ assumed_repair = 1500       # worst case before the AI has read the listing
 max_reads_per_scan = 10     # listings opened per scan, best profit-at-asking-price first
 scam_ratio = 0.15           # newer trucks (scam_min_year+) asking under 15% of value are almost always scams
 scam_min_year = 2012        #   or down-payment ads ("2018 Suburban LTZ $1,000")
-problem_words_first = true  # titles saying "needs transmission", "mechanic special"... are opened first
+# Open order: problem words in the title > surfaced by a problem-keyword search > cheap (<= cheap_ratio) > rest
+lowball_floor_pct = 0.40    # deepest lowball a seller plausibly takes; cards that can't profit even there are skipped
+cheap_ratio = 0.35          # asking under 35% of fixed value with no other signal: worth a look
+max_ratio_no_signal = 0.55  # no problem signal and asking over 55% of value: almost always a running truck
 
 [valuation]
 comp_percentile = 10        # fast_sale = this percentile of private-party running comps
@@ -58,6 +61,7 @@ GMT900 = 6000
 K2XX = 11000
 PERF = 9000
 HD = 9000
+T1XX = 20000
 [valuation.grade_pct]
 A = 1.00
 B = 0.92
@@ -70,7 +74,7 @@ salvage = 0.70
 unknown = 0.90
 
 [capital]
-generations = ["GMT800", "GMT900", "K2XX"]   # which platforms get offers
+generations = ["GMT800", "GMT900", "K2XX", "T1XX"]   # which platforms get offers
 max_spend_per_vehicle = 5000
 total_capital = 0           # 0 = no limit
 
@@ -114,6 +118,7 @@ warmup_days = 7             # first week after the bot's first scan:
 warmup_scans_per_day = 4    #   fewer scans while the account builds normal-looking history
 gap_minutes = [120, 180]    # random wait after a scan ends before the next starts
 max_page_loads_per_day = 330  # searches + listing views, all scans combined; the scan stops early at the cap
+max_message_pages_per_day = 100  # inbox checks + offer/reply sends; separate so scans can't starve replies
 search_pause = [12, 30]     # seconds between searches
 read_pause = [25, 60]       # seconds between opening listings
 empty_streak = 3            # this many searches in a row with 0 results = quiet throttling -> stop + back off
@@ -129,6 +134,11 @@ no_followup_days = 10       # seller said too low and the ad is still up: one "o
 price_drop_wait_hours = 20  # follow up on a price drop after this long
 daily_reply_cap = 40        # counters, answers and follow-ups per day (openers use daily_cap)
 check_minutes = [30, 50]    # how often to check for replies between scans (8am-9pm)
+# Active conversation: a seller replied in the last hot_window_minutes, or you approved a reply that's waiting.
+# The inbox is then checked every hot_check_minutes and the next scan waits (up to hot_max_scan_delay).
+hot_window_minutes = 45
+hot_check_minutes = [3, 6]
+hot_max_scan_delay = 60     # minutes a scan can be pushed back for a live conversation
 send_pause = [40, 120]      # seconds between sent messages
 
 [notify]

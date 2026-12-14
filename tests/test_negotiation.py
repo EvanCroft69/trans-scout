@@ -320,13 +320,54 @@ def test_followups_are_drafted_when_due(conn, monkeypatch):
     assert msgs and "$1,700" in msgs[0]["text"]
 
 
-def test_messaging_page_loads_count_toward_the_facebook_budget(conn):
+def test_messaging_pages_have_their_own_budget(conn):
     from trans_scout import safety
-    before = safety.usage(conn, "facebook", datetime.now().astimezone()).page_loads_today
+    cfg = _cfg()
+    u0 = safety.usage(conn, "facebook", datetime.now().astimezone())
     convos.log_page(conn, "facebook", "send")
     convos.log_page(conn, "facebook", "blocked")
     u = safety.usage(conn, "facebook", datetime.now().astimezone())
-    assert u.page_loads_today == before + 1 and u.blocks_last_7d == 1
+    assert u.msg_pages_today == u0.msg_pages_today + 1 and u.page_loads_today == u0.page_loads_today
+    assert u.blocks_last_7d == u0.blocks_last_7d + 1               # a messaging block still backs off scans
+    assert safety.msg_budget(u, cfg) == cfg["facebook_safety"]["max_message_pages_per_day"] - u.msg_pages_today
+
+
+def test_hot_conversation_checks_inbox_within_minutes(conn, monkeypatch):
+    from contextlib import contextmanager
+    from trans_scout.negotiation import runner
+    from trans_scout.storage import db as dbmod
+
+    @contextmanager
+    def same_conn():
+        yield conn
+    monkeypatch.setattr(dbmod, "session", same_conn)
+    cfg = _cfg()
+    lid = _lead(conn)
+    cid = convos.create(conn, lid, "facebook", {"steps": [700, 800, 1000]}, 700, 2000)
+    convos.update(conn, cid, status="negotiating")
+    now = datetime.now().astimezone()
+    assert not runner.is_hot(cfg, now)
+    convos.update(conn, cid, last_in_at=dbmod.now())              # the seller just answered
+    assert runner.is_hot(cfg, now)
+    nxt = runner.next_check(now, cfg, hot=True)
+    assert (nxt - now).total_seconds() <= cfg["messaging"]["hot_check_minutes"][1] * 60
+    later = now + timedelta(minutes=cfg["messaging"]["hot_window_minutes"] + 1)
+    assert not runner.is_hot(cfg, later)                           # quiet for the window: back to normal
+
+
+def test_approved_reply_waiting_counts_as_hot(conn, monkeypatch):
+    from contextlib import contextmanager
+    from trans_scout.negotiation import runner
+    from trans_scout.storage import db as dbmod
+
+    @contextmanager
+    def same_conn():
+        yield conn
+    monkeypatch.setattr(dbmod, "session", same_conn)
+    cid = convos.create(conn, _lead(conn), "facebook", {"steps": [700, 800, 1000]}, 700, 2000)
+    convos.update(conn, cid, status="negotiating")
+    convos.add_message(conn, cid, "out", "counter", "Could you do $800?", status="approved", price=800)
+    assert runner.is_hot(_cfg(), datetime.now().astimezone())
 
 
 # ---------------- web ----------------

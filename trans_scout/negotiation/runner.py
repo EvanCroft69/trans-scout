@@ -130,7 +130,7 @@ async def tick(cfg: Mapping[str, Any], *, check_inbox: bool = True) -> dict[str,
         return stats
     notices: list[engine.Notice] = []
     with db.session() as conn:
-        budget = safety.page_budget(safety.usage(conn, "facebook", now), cfg)
+        budget = safety.msg_budget(safety.usage(conn, "facebook", now), cfg)
         notices += engine.draft_openers(conn, cfg, now, grade=photo_grader(conn, cfg))
         stats["drafted"] = engine.draft_followups(conn, cfg, now)
         conn.commit()
@@ -139,7 +139,8 @@ async def tick(cfg: Mapping[str, Any], *, check_inbox: bool = True) -> dict[str,
         replies_left = cfg["messaging"]["daily_reply_cap"] - convos.sent_today(conn, day, openers=False)
         queue = [m for m in convos.outbox(conn)
                  if (m["kind"] == "opener" and openers_left > 0) or (m["kind"] != "opener" and replies_left > 0)]
-        if budget < 15 or (not queue and not (check_inbox and convos.by_status(conn, *WATCH))):
+        queue = queue[:max(0, budget - 1)]          # keep one page for the inbox check
+        if budget < 2 or (not queue and not (check_inbox and convos.by_status(conn, *WATCH))):
             _push_all(notices, cfg)
             return stats
     try:
@@ -163,7 +164,16 @@ async def tick(cfg: Mapping[str, Any], *, check_inbox: bool = True) -> dict[str,
     return stats
 
 
-def next_check(now: datetime, cfg: Mapping[str, Any]) -> datetime:
+def is_hot(cfg: Mapping[str, Any], now: datetime | None = None) -> bool:
+    """A seller is actively replying (or a reply you approved is waiting): check the inbox every few minutes."""
+    from datetime import timedelta, timezone
+    now = now or datetime.now()
+    since = (now - timedelta(minutes=cfg["messaging"]["hot_window_minutes"])).astimezone(timezone.utc)
+    with db.session() as conn:
+        return bool(convos.hot(conn, since.isoformat(timespec="seconds")))
+
+
+def next_check(now: datetime, cfg: Mapping[str, Any], hot: bool = False) -> datetime:
     from datetime import timedelta
-    lo, hi = cfg["messaging"]["check_minutes"]
+    lo, hi = cfg["messaging"]["hot_check_minutes" if hot else "check_minutes"]
     return now + timedelta(minutes=random.uniform(lo, hi))

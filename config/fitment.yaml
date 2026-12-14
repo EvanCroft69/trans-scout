@@ -16,11 +16,13 @@ platforms:
   K2XX: "2014-2020 full-size"
   PERF: "performance cars"
   HD: "heavy-duty gas trucks and vans"
+  T1XX: "2019-2021 full-size trucks"
 
 rules:
   # ---------------- GMT800 (1999-2006 trucks, 2000-2006 SUVs, 2007 "Classic") ----------------
   - {platform: GMT800, models: [silverado 1500, sierra 1500, silverado classic, sierra classic, silverado, sierra, avalanche], years: [1999, 2007], engines: [4.8, 5.3, 6.0], trans: 4L60E, afm: false}
-  - {platform: GMT800, models: [tahoe, yukon, suburban, yukon xl, escalade], years: [2000, 2006], engines: [4.8, 5.3, 6.0], trans: 4L60E, afm: false}
+  - {platform: GMT800, models: [tahoe, yukon, suburban, yukon xl, escalade, escalade esv, escalade ext, yukon denali, yukon xl denali], years: [2000, 2006], engines: [4.8, 5.3, 6.0], trans: 4L60E, afm: false}   # 2005-06 6.0 AWD = 4L65E
+  - {platform: GMT800, models: [tahoe, yukon, suburban, yukon denali], years: [1999, 1999], engines: [5.7, 4.8, 5.3], trans: 4L60E, afm: false}   # last GMT400-body SUVs, 4L60E
 
   # ---------------- GMT900 trucks (2007-2013) ----------------
   - {platform: GMT900, models: [silverado 1500, sierra 1500, silverado, sierra, avalanche], years: [2007, 2008], engines: [4.8, 5.3], trans: 4L60E, afm: true}
@@ -42,9 +44,15 @@ rules:
   - {platform: K2XX, models: [tahoe, yukon, suburban, yukon xl], years: [2015, 2020], engines: [5.3], trans: 6L80E, afm: true, verify: true}
   - {platform: K2XX, models: [yukon denali, yukon xl denali, escalade, escalade esv, tahoe, suburban, yukon, yukon xl], years: [2015, 2020], engines: [6.2], trans: none, afm: true}  # 8L90/10L80
 
+  # ---------------- T1XX (2019-2021 trucks): 4.3 and 5.3 L82 got the 6L80E; 5.3 L84 (DFM) and 6.2 got 8/10-speeds ----------------
+  - {platform: T1XX, models: [silverado 1500, sierra 1500, silverado, sierra], years: [2019, 2021], engines: [4.3, 5.3], trans: 6L80E, afm: true, verify: true}
+
   # ---------------- Performance ----------------
   - {platform: PERF, models: [camaro], years: [2010, 2015], engines: [6.2], trans: 6L80E, afm: maybe, verify: true}   # SS auto = L99 (AFM); ZL1 auto = 6L90E (see next)
   - {platform: PERF, models: [camaro zl1], years: [2012, 2015], trans: 6L90E, afm: false}
+  - {platform: PERF, models: [camaro], years: [1999, 2002], trans: 4L60E, afm: false}            # V6 and V8 autos
+  - {platform: PERF, models: [corvette], years: [1999, 2004], trans: 4L60E, afm: false}
+  - {platform: PERF, models: [corvette], years: [2005, 2005], trans: 4L65E, afm: false}
   - {platform: PERF, models: [corvette], years: [2006, 2013], trans: 6L80E, afm: false}
   - {platform: PERF, models: [corvette], years: [2014, 2014], trans: 6L80E, afm: true}
   - {platform: PERF, models: [cts-v, cts v], years: [2009, 2015], trans: 6L90E, afm: false}
@@ -52,6 +60,7 @@ rules:
   - {platform: PERF, models: [g8], years: [2009, 2009], engines: [6.2], trans: 6L80E, afm: false}
 
   # ---------------- Heavy-duty gas (6L90E) ----------------
-  - {platform: HD, models: [silverado 2500, silverado 2500hd, sierra 2500, sierra 2500hd, silverado 3500, silverado 3500hd, sierra 3500, sierra 3500hd], years: [2010, 2019], engines: [6.0], trans: 6L90E, afm: false, verify: true}
+  - {platform: HD, models: [silverado 2500, silverado 2500hd, sierra 2500, sierra 2500hd, silverado 3500, silverado 3500hd, sierra 3500, sierra 3500hd], years: [2008, 2019], engines: [6.0], trans: 6L90E, afm: false, verify: true}
+  - {platform: HD, models: [silverado 2500, silverado 2500hd, sierra 2500, sierra 2500hd, silverado 3500, silverado 3500hd, sierra 3500, sierra 3500hd], years: [2020, 2023], engines: [6.6], trans: 6L90E, afm: false, verify: true}   # gas 6.6 L8T
   - {platform: HD, models: [express 2500, express 3500, savana 2500, savana 3500], years: [2010, 2017], engines: [6.0], trans: 6L90E, afm: false, verify: true}
   - {platform: HD, models: [express 1500, savana 1500], years: [2003, 2014], engines: [5.3], trans: 4L60E, afm: false, verify: true}

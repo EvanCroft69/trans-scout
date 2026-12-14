@@ -450,6 +450,7 @@ def market_comp_rows(conn: sqlite3.Connection, source: str | None = None, days: 
     'market' search count. Listings the AI found failed are excluded either way."""
     q = ("SELECT title, model, year, mileage, price FROM listings WHERE price > 0 "
          "AND datetime(last_seen) > datetime('now', ?) "
+         "AND lower(title) NOT LIKE '%diesel%' AND lower(title) NOT LIKE '%duramax%' "
          "AND coalesce(json_extract(analysis, '$.trans_failure'), 'no') NOT IN ('yes', 'maybe') "
          "AND coalesce(json_extract(analysis, '$.afm_failure'), 'no') NOT IN ('yes', 'maybe')")
     args: list[Any] = [f"-{days} days"]
@@ -494,6 +495,13 @@ def log_card(conn: sqlite3.Connection, run_id: int, listing_id: int, **f: Any) -
     cur = conn.execute(f"INSERT INTO card_log ({', '.join(cols)}) VALUES ({', '.join('?' * len(cols))})",
                        (run_id, listing_id, *f.values()))
     return int(cur.lastrowid)
+
+
+def problem_search_ids(conn: sqlite3.Connection, run_id: int) -> set[str]:
+    """Source ids a general (problem-keyword) search returned during this run."""
+    return {r[0] for r in conn.execute(
+        "SELECT DISTINCT h.source_id FROM search_hits h JOIN search_log s ON s.id = h.search_id "
+        "WHERE s.run_id = ? AND s.kind = 'general'", (run_id,))}
 
 
 def mark_picked(conn: sqlite3.Connection, card_log_id: int, rank: int) -> None:

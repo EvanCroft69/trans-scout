@@ -12,9 +12,10 @@ from typing import Any, Mapping
 @dataclass(frozen=True)
 class Usage:
     scans_today: int
-    page_loads_today: int
+    page_loads_today: int          # scan pages: searches + listings opened
     blocks_last_7d: int
     first_scan: datetime | None
+    msg_pages_today: int = 0       # messaging pages: inbox checks, listing pages for offers, chat sends
 
 
 def usage(conn: sqlite3.Connection, site: str, now: datetime) -> Usage:
@@ -28,12 +29,13 @@ def usage(conn: sqlite3.Connection, site: str, now: datetime) -> Usage:
         page_loads_today=one("SELECT count(*) FROM search_log s JOIN scan_runs r ON r.id=s.run_id "
                              "WHERE r.site=? AND r.started_at >= ?", site, day)
         + one("SELECT count(*) FROM read_log l JOIN scan_runs r ON r.id=l.run_id "
-              "WHERE r.site=? AND l.read_at >= ?", site, day)
-        + one("SELECT count(*) FROM msg_page_log WHERE site=? AND kind != 'blocked' AND at >= ?", site, day),
+              "WHERE r.site=? AND l.read_at >= ?", site, day),
         blocks_last_7d=one("SELECT count(*) FROM scan_runs WHERE site=? AND status='blocked' AND started_at >= ?",
                            site, week)
         + one("SELECT count(*) FROM msg_page_log WHERE site=? AND kind='blocked' AND at >= ?", site, week),
         first_scan=datetime.fromisoformat(first) if first else None,
+        msg_pages_today=one("SELECT count(*) FROM msg_page_log WHERE site=? AND kind != 'blocked' AND at >= ?",
+                            site, day),
     )
 
 
@@ -44,7 +46,14 @@ def scans_allowed(u: Usage, cfg: Mapping[str, Any], now: datetime) -> int:
 
 
 def page_budget(u: Usage, cfg: Mapping[str, Any]) -> int:
+    """Scan pages left today."""
     return max(0, cfg["facebook_safety"]["max_page_loads_per_day"] - u.page_loads_today)
+
+
+def msg_budget(u: Usage, cfg: Mapping[str, Any]) -> int:
+    """Messaging pages left today. Kept separate so scans can never starve replies to sellers (and the other
+    way round); inbox checks are the most ordinary thing a real account does."""
+    return max(0, cfg["facebook_safety"]["max_message_pages_per_day"] - u.msg_pages_today)
 
 
 def may_scan(u: Usage, cfg: Mapping[str, Any], now: datetime) -> tuple[bool, str]:
