@@ -5,7 +5,7 @@
   analyze                analyze stored listings that haven't been read yet
   login ksl|facebook     open the bot's browser so you can log in / clear a bot check
   revalue                re-price analyzed leads with current market values (no AI)
-  verify                 strict second read of every lead that hasn't had one (local AI)
+  verify [--again]       strict second read of every lead that hasn't had one (--again: redo all)
   report [N]             tuning report + data checks over the last N scans (default 10)
   serve                  start the phone web app
   run                    scheduler: runs everything on the cadence in settings.toml
@@ -50,6 +50,8 @@ def main(argv: list[str]) -> int:
         from trans_scout import pipeline
         from trans_scout.storage import db
         with db.session() as conn:
+            if "--again" in args:
+                db.reset_verification(conn)
             print(json.dumps(pipeline.verify_targets(conn, cfg)))
     elif cmd == "report":
         from trans_scout.report import print_report

@@ -140,11 +140,12 @@ def test_running_family_vehicle_is_not_a_lead(conn):
 def test_second_read_is_strict_and_stored(conn):
     import json
     from trans_scout.analysis.reader import parse_verify
-    ok = {"whole_vehicle": True, "right_vehicle": True, "failure_described": True, "not_fixed": True,
-          "deal_breakers": [], "reason": "says the 6L80 slips"}
-    assert parse_verify(ok)[0] is True
-    assert parse_verify({**ok, "failure_described": False})[0] is False
-    assert parse_verify({**ok, "deal_breakers": ["no title"]}) == (False, ("says the 6L80 slips", "no title"))
+    ok = {"whole_vehicle": True, "contradicts_vehicle": False, "describes_failure": True, "already_repaired": False,
+          "no_title": False, "flood_fire_or_frame": False, "missing_major_parts": False,
+          "second_major_failure": False, "reason": "says the 6L80 slips"}
+    assert parse_verify(ok) == (True, ("says the 6L80 slips",))
+    assert parse_verify({**ok, "describes_failure": False})[0] is False
+    assert parse_verify({**ok, "no_title": True}) == (False, ("says the 6L80 slips", "no title"))
     assert parse_verify({})[0] is False                                  # missing checks never pass
 
     row = add(conn, "v1", "2012 Chevrolet Silverado 1500 LT", 2500, 2012)
@@ -159,3 +160,12 @@ def test_second_read_is_strict_and_stored(conn):
     assert a["verified"] is False and a["verify_notes"] == ["no title"]
     assert "transmission" in seen["failures"] and "2012" in seen["vehicle"]
     assert pipeline.verify_targets(conn, CFG, verify=verify)["failed"] == 0    # each lead is read once
+
+
+def test_invented_no_title_is_dropped_unless_the_ad_says_it():
+    from trans_scout.analysis.reader import guard_verify
+    clean = Listing(Source.FACEBOOK, "1", "u", "2013 Yukon XL", 3500, description="Clean title in hand. Ticking.")
+    none = Listing(Source.FACEBOOK, "2", "u", "2013 Yukon XL", 3500, description="Lost title, bill of sale only")
+    assert guard_verify((False, ("reason", "no title")), clean) == (True, ("reason",))
+    assert guard_verify((False, ("reason", "no title")), none)[0] is False
+    assert guard_verify((False, ("reason", "no title", "already repaired")), clean)[0] is False

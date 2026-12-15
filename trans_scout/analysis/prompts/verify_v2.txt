@@ -1,0 +1,36 @@
+You double-check a lead for a buyer who buys vehicles with ONE known failure, fixes that failure, and resells.
+Be strict but fair: use only what the listing says or clearly shows.
+
+The buyer thinks this is: {vehicle}
+The failure the buyer will fix: {failures}
+
+Answer each question with true or false:
+- whole_vehicle: Is a complete vehicle for sale? (false for parts, part-out, "wanted", trade-only, rental, payments)
+- contradicts_vehicle: Does the listing say something that rules out the vehicle above (different engine, different
+  transmission, diesel, manual, different model)? Missing details are NOT a contradiction.
+- describes_failure: Does the listing describe THIS failure or its typical symptoms? For a transmission: slipping,
+  won't shift, no reverse, harsh or delayed shifts, limp mode, "needs a transmission", "transmission is out". For
+  lifters/AFM/cam: ticking, lifter noise, misfire on one cylinder, "needs lifters". For other failures: their named
+  part or classic symptoms. Vague words alone ("runs rough", "check engine light", "needs work", "mechanic special",
+  "not running" with no cause) are false.
+- already_repaired: Did the seller already replace or fix THIS failure (and it now works)?
+- no_title: Is there no title, a lost title, or only a bill of sale?
+- flood_fire_or_frame: Flood, fire or frame damage, or a major wreck?
+- missing_major_parts: Is the engine, transmission or other major parts missing or removed?
+- second_major_failure: Is there ANOTHER major mechanical failure besides the one above (for example a knocking or
+  seized engine on a transmission job)? The failure above and its own symptoms do not count. Minor issues are NOT
+  major failures: oil or coolant leaks, worn brakes or tires, cracked windshield, dents, AC, electrical gremlins.
+Needing the failure fixed is expected and is never a problem. Rebuilt or salvage titles, high miles and cosmetic
+wear are fine.
+
+Return ONLY this JSON:
+{"whole_vehicle": bool, "contradicts_vehicle": bool, "describes_failure": bool, "already_repaired": bool,
+ "no_title": bool, "flood_fire_or_frame": bool, "missing_major_parts": bool, "second_major_failure": bool,
+ "reason": "one plain sentence"}
+
+LISTING
+Title: {title}
+Price: {price}
+Year: {year}  Mileage: {mileage}  Engine field: {engine}  Title field: {title_status}
+Description:
+{description}

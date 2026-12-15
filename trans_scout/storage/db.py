@@ -307,6 +307,11 @@ def set_verification(conn: sqlite3.Connection, listing_id: int, passed: bool, no
                  "WHERE id=?", ("true" if passed else "false", json.dumps(list(notes)), listing_id))
 
 
+def reset_verification(conn: sqlite3.Connection) -> None:
+    conn.execute("UPDATE listings SET analysis=json_remove(analysis, '$.verified', '$.verify_notes') "
+                 "WHERE is_target=1 AND active=1")
+
+
 def unverified_targets(conn: sqlite3.Connection) -> list[sqlite3.Row]:
     return conn.execute("SELECT * FROM listings WHERE is_target=1 AND active=1 "
                         "AND json_extract(analysis,'$.verified') IS NULL").fetchall()

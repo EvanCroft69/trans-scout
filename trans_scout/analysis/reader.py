@@ -4,6 +4,7 @@ from __future__ import annotations
 from trans_scout.photos import real as real_photos
 
 import logging
+import re
 from pathlib import Path
 from typing import Any, Callable, Mapping
 
@@ -169,28 +170,42 @@ def analyze_family(listing: Listing, family: Any, cfg: Mapping[str, Any], *, cha
     return Analysis(**fields), is_parts
 
 
-VERIFY_VERSION = "verify_v1"
+VERIFY_VERSION = "verify_v2"
+_MUST_BE_TRUE = {"whole_vehicle": "not a whole vehicle for sale", "describes_failure": "the failure isn't clearly described"}
+_MUST_BE_FALSE = {"contradicts_vehicle": "listing contradicts the vehicle", "already_repaired": "already repaired",
+                  "no_title": "no title", "flood_fire_or_frame": "flood, fire, frame or wreck damage",
+                  "missing_major_parts": "major parts missing", "second_major_failure": "a second major failure"}
 
 
 def parse_verify(data: Mapping[str, Any]) -> tuple[bool, tuple[str, ...]]:
-    """(passed, notes) from the strict second read (untrusted model output). Missing checks count as failures."""
-    checks = {"whole_vehicle": "not a whole vehicle for sale", "right_vehicle": "listing contradicts the vehicle",
-              "failure_described": "the failure isn't clearly described", "not_fixed": "already fixed"}
-    notes = [msg for key, msg in checks.items() if data.get(key) is not True]
-    breakers = [str(b)[:80] for b in (data.get("deal_breakers") or [])[:5] if str(b).strip()]
-    notes += breakers
+    """(passed, notes) from the strict second read (untrusted model output). A missing answer never passes."""
+    notes = [msg for key, msg in _MUST_BE_TRUE.items() if data.get(key) is not True]
+    notes += [msg for key, msg in _MUST_BE_FALSE.items() if data.get(key) is not False]
     reason = str(data.get("reason") or "")[:200]
-    passed = not notes
-    return passed, tuple(([reason] if reason else []) + notes)
+    return not notes, tuple(([reason] if reason else []) + notes)
+
+
+NO_TITLE = re.compile(r"\b(no title|lost title|without (?:a )?title|bill of sale|title (?:is )?missing|"
+                      r"(?:don'?t|do not) have (?:the |a )?title|needs? (?:a )?title|title pending|no pink slip)\b",
+                      re.I)
+
+
+def guard_verify(result: tuple[bool, tuple[str, ...]], listing: Listing) -> tuple[bool, tuple[str, ...]]:
+    """The local model invents 'no title' when an ad doesn't mention the title: keep it only if the ad says so."""
+    passed, notes = result
+    if "no title" in notes and not NO_TITLE.search(f"{listing.title} {listing.description}"):
+        notes = tuple(n for n in notes if n != "no title")
+        passed = not any(n in _MUST_BE_TRUE.values() or n in _MUST_BE_FALSE.values() for n in notes)
+    return passed, notes
 
 
 def verify_lead(listing: Listing, vehicle: str, failures: str, cfg: Mapping[str, Any], *,
                 chat: ChatFn = chat_json) -> tuple[bool, tuple[str, ...]]:
     """Strict second read of a lead before it can be featured or offered on."""
-    prompt = fill((PROMPTS / "verify_v1.txt").read_text(),
+    prompt = fill((PROMPTS / "verify_v2.txt").read_text(),
         vehicle=vehicle, failures=failures,
         title=listing.title, price=listing.price, year=listing.year, mileage=listing.mileage,
         engine=listing.engine or "", title_status=listing.title_status or "",
         description=(listing.description or "")[:4000],
     )
-    return parse_verify(chat(prompt, model=cfg["llm"]["text_model"], cfg=cfg))
+    return guard_verify(parse_verify(chat(prompt, model=cfg["llm"]["text_model"], cfg=cfg)), listing)
