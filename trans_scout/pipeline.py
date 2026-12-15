@@ -13,7 +13,7 @@ from trans_scout.analysis.llm import LLMError
 from trans_scout.models import Analysis, Fitment, Listing, Source, Valuation, Verdict
 from trans_scout.pricing.deal_filter import PROBLEM_WORDS
 from trans_scout.pricing.market_value import (blend_with_reference, comp_group, estimate_fixed_value,
-                                              reference_value, trim_factor)
+                                              mileage_factor, reference_value, trim_factor)
 from trans_scout.pricing.valuation import road_miles, valuate
 from trans_scout.storage import db
 
@@ -63,7 +63,10 @@ class MarketValues:
         is thin."""
         model = fit.normalize_model(title)
         value, n = estimate_fixed_value(self.rows, model, year, mileage, self.cfg)
-        value = blend_with_reference(value, n, reference_value(comp_group(model), year, self.cfg), self.cfg)
+        ref = reference_value(comp_group(model), year, self.cfg)
+        if ref is not None:
+            ref = round(ref * mileage_factor(mileage, self.cfg))
+        value = blend_with_reference(value, n, ref, self.cfg)
         if value is not None:
             value = round(value * trim_factor(title, model, cab, drive, self.cfg)[0])
         if value is None:

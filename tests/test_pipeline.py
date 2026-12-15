@@ -69,12 +69,10 @@ def test_comps_drive_fast_sale(conn):
     pipeline.evaluate(conn, row, CFG, analyze=fake(Analysis(trans_failure=Verdict.YES, grade="B", title_status="clean")))
     import json
     v = json.loads(db.get_listing(conn, row["id"])["valuation"])
-    # Market rows include the $2,500 truck itself; it is dropped as a broken outlier. p25 of 9000..11000
-    # x 0.90 asking-to-sale.
+    # Comps (p25 of 9000..11000 x 0.90 = ~$8,400) sit above the researched quick-sale reference, which is a
+    # ceiling, so the value is the reference.
     from trans_scout.pricing.market_value import reference_value
-    ref = reference_value("half-ton truck", 2012, CFG)
-    w = min(CFG["valuation"]["reference_max_comp_weight"], 4 / CFG["valuation"]["reference_full_comps"])
-    assert v["comps_used"] == 4 and v["fast_sale"] == round(w * round(9375 * 0.90) + (1 - w) * ref)
+    assert v["comps_used"] == 4 and v["fast_sale"] == reference_value("half-ton truck", 2012, CFG)
 
 
 def test_fast_sale_grade_relative_to_b():

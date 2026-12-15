@@ -51,15 +51,23 @@ def reference_value(group: str | None, year: int | None, cfg: Mapping[str, Any])
 
 def blend_with_reference(value: int | None, comps: int, reference: int | None,
                          cfg: Mapping[str, Any]) -> int | None:
-    """Facebook comps are local and live but thin and mixed with unread broken vehicles; the reference is steady.
-    Comps get more weight the more of them there are, capped so a polluted sample can't swing the value far."""
+    """The researched quick-sale reference is a ceiling: Facebook asking prices above it are optimism, not sales,
+    so they never raise the value. Cheaper comps pull it down, weighted by how many there are."""
     if reference is None:
         return value
-    if value is None:
+    if value is None or value >= reference:
         return reference
     v = cfg["valuation"]
     w = min(v["reference_max_comp_weight"], comps / v["reference_full_comps"])
     return round(w * value + (1 - w) * reference)
+
+
+def mileage_factor(mileage: int | None, cfg: Mapping[str, Any]) -> float:
+    """References assume ~200k miles. Every 10k over that takes mileage_per_10k off, down to mileage_floor."""
+    v = cfg["valuation"]
+    if not mileage or mileage <= v["mileage_start"]:
+        return 1.0
+    return max(v["mileage_floor"], 1 - v["mileage_per_10k"] * (mileage - v["mileage_start"]) / 10000)
 
 
 def trim_factor(title: str, model: str | None, cab: str | None, drive: str | None,

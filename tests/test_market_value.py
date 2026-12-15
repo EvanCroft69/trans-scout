@@ -54,8 +54,26 @@ def test_sold_listings_blend_in_as_they_accumulate():
 
 def test_trim_cab_and_drive_adjust_the_value():
     from trans_scout.pricing.market_value import trim_factor
-    assert trim_factor("2013 Silverado 1500 LTZ crew cab", "silverado 1500", None, None, CFG)[0] == 1.08
+    assert trim_factor("2013 Silverado 1500 LTZ crew cab", "silverado 1500", None, None, CFG)[0] == CFG["valuation"]["trim"]["top"]
     f, why = trim_factor("2013 Chevrolet silverado 1500 LS Pickup 2D 8 ft", "silverado 1500", None, None, CFG)
     assert f == pytest.approx(0.90 * 0.85) and why == ["base trim", "regular cab"]
     f, _ = trim_factor("2012 Tahoe LT", "tahoe", "regular", "2WD", CFG)     # SUVs have no regular cab
     assert f == pytest.approx(0.93)
+
+
+def test_reference_is_a_ceiling_comps_can_only_pull_down():
+    from trans_scout.pricing.market_value import blend_with_reference
+    from tests.test_pipeline import CFG
+    assert blend_with_reference(8700, 23, 7500, CFG) == 7500                 # Facebook asks above it: capped
+    low = blend_with_reference(4000, 30, 5000, CFG)
+    assert 4000 < low < 5000                                                 # cheaper comps pull it down
+    assert blend_with_reference(None, 0, 5000, CFG) == 5000
+
+
+def test_high_mileage_lowers_the_reference():
+    from trans_scout.pricing.market_value import mileage_factor
+    from tests.test_pipeline import CFG
+    assert mileage_factor(150000, CFG) == 1.0
+    assert mileage_factor(None, CFG) == 1.0
+    assert mileage_factor(250000, CFG) < mileage_factor(220000, CFG) < 1.0
+    assert mileage_factor(600000, CFG) == CFG["valuation"]["mileage_floor"]
