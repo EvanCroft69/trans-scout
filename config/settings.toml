@@ -191,3 +191,6 @@ opener_pct_of_asking = 0.70 # the opener is never more than this share of the as
 min_offer = 500             # never open lower than this (unless the most we'd pay is lower)
 min_photos_graded = 1       # no offer until the AI graded at least this many photos
 min_confidence = 0.5        # no offer when the AI is less sure than this that something failed
+
+[app]
+featured_min_profit = 3000   # Top deals: confirmed leads that clear at least this much bought at target

@@ -7,8 +7,10 @@
   </div>
   <div class="body">
     <div class="t">{{ c.title }}</div>
+    {% if c.why_not %}<div class="why">Unconfirmed: {{ c.why_not }}</div>{% endif %}
     <div class="meta">{% if c.location %}{{ c.location }}{% endif %}{% if c.miles is not none %} · {{ c.miles }} mi away{% endif %}{% if c.mileage %} · {{ "{:,}".format(c.mileage) }} mi{% endif %}</div>
     <div class="badges">
+      {% if c.confirmed %}<span class="b good">Confirmed</span>{% endif %}
       {% for f in c.failures %}<span class="b fail">{{ f }}{% if c.maybe %}?{% endif %}</span>{% endfor %}
       {% if c.trans and not c.family %}<span class="b">{{ c.trans }}</span>{% endif %}
       {% if c.salvage %}<span class="b warn">Salvage</span>{% elif c.rebuilt %}<span class="b warn">Rebuilt title</span>{% endif %}
@@ -21,7 +23,7 @@
     <div class="money">
       <div><b>{{ c.v.opening|money }}</b><span>first offer</span></div>
       <div><b>{{ c.v.target|money }}</b><span>target</span></div>
-      <div><b class="{{ 'pos' if c.profit_at_ask and c.profit_at_ask >= (c.min_profit or 0) else '' }}">{{ c.profit_at_ask|money }}</b><span>profit at asking</span></div>
+      <div><b class="pos">{{ c.profit_at_target|money }}</b><span>profit at target</span></div>
     </div>
     {% elif c.v %}<div class="note">No profit at any realistic price: even free it would clear about {{ (c.v.fast_sale - c.v.repair - c.v.transport - c.v.selling)|money }} (your minimum is {{ c.min_profit|money }}).</div>{% endif %}
   </div>

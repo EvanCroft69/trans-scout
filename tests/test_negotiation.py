@@ -194,10 +194,10 @@ def conn(tmp_path, monkeypatch):
     c.close()
 
 
-def _lead(conn, sid="1", price=6000, photos=1, title="2012 GMC Yukon SLT", confidence=0.8):
+def _lead(conn, sid="1", price=6000, photos=1, title="2012 GMC Yukon SLT", confidence=0.8, verified=True):
     lid, _ = db.upsert_listing(conn, Listing(Source.FACEBOOK, sid, f"https://www.facebook.com/marketplace/item/{sid}",
                                              title, price, year=2012, photos=("https://img/1.jpg",)))
-    db.save_analysis(conn, lid, Analysis(trans_failure=Verdict.YES, confidence=confidence, photos_graded=photos),
+    db.save_analysis(conn, lid, Analysis(trans_failure=Verdict.YES, confidence=confidence, photos_graded=photos, verified=verified),
                      "v", {"platform": "GMT900", "trans": "6L80E", "afm": "true", "verify": False})
     db.save_valuation(conn, lid, Valuation(8000, 1500, 50, 150, 2400, 3900, 2500, 1700, 6), 20.0, is_target=True)
     conn.commit()
@@ -213,7 +213,7 @@ def test_opener_needs_a_graded_photo_and_uses_the_grader(conn):
     assert convos.for_listing(conn, lid) is None                         # no photo, no grader: no offer
 
     def grade(row):
-        db.save_analysis(conn, row["id"], Analysis(trans_failure=Verdict.YES, confidence=0.8, photos_graded=2),
+        db.save_analysis(conn, row["id"], Analysis(trans_failure=Verdict.YES, confidence=0.8, photos_graded=2, verified=True),
                          "v", {"platform": "GMT900", "trans": "6L80E", "afm": "true", "verify": False})
         return True
     notices = engine.draft_openers(conn, _cfg(), NOW, grade=grade, rng=random.Random(0))
@@ -407,3 +407,12 @@ def test_first_offers_need_a_tap_and_counters_can_be_made_to_wait(conn):
                            _cfg(approve_replies=True))
     counter = [m for m in convos.messages(conn, cid) if m["kind"] == "counter"][0]
     assert counter["status"] == "draft" and n[0].title.startswith("Reply drafted")
+
+
+def test_no_first_offer_until_the_second_read_passes(conn):
+    failed = _lead(conn, "9", verified=False)
+    pending = _lead(conn, "8", verified=None)
+    engine.draft_openers(conn, _cfg(), NOW, rng=random.Random(0))
+    assert convos.for_listing(conn, failed) is None and convos.for_listing(conn, pending) is None
+    why = engine.offer_blockers(db.get_listing(conn, failed), _cfg())
+    assert "not confirmed by the second read" in why

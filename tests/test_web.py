@@ -22,8 +22,8 @@ def client(tmp_path, monkeypatch):
 
 
 def test_feed_shows_lead_with_offer_and_escapes_html(client):
-    r = client.get("/")
-    assert r.status_code == 200
+    r = client.get("/?job=unconfirmed")                  # not through the second read yet
+    assert r.status_code == 200 and "second read pending" in r.text
     assert "Slips into 3rd" in r.text and "$900" in r.text and "$1,300" in r.text
     assert "<b>x</b>" not in r.text          # listing text is escaped
 
@@ -42,7 +42,7 @@ def test_detail_and_stage_update(client):
 def test_bad_input_rejected(client):
     assert client.post("/listing/1/stage", data={"stage": "nope"}).status_code == 400
     assert client.post("/listing/1/stage", data={"stage": "bought", "buy_price": "abc"}).status_code == 400
-    assert client.get("/?source=evil").status_code == 400
+    assert client.get("/?job=evil").status_code == 400
     assert client.get("/listing/999").status_code == 404
 
 
@@ -71,9 +71,12 @@ def test_lead_sections_render():
     from fastapi.testclient import TestClient
     from trans_scout.web.app import app
     client = TestClient(app)
-    for path, text in (("/", "Other makes"), ("/other", "Ford F-150"), ("/transmissions", "Transmissions")):
+    for path, text in (("/", "Top deals"), ("/?job=trans", "Transmission"), ("/?job=engine", "Engine"),
+                       ("/?job=unconfirmed", "Unconfirmed"), ("/?group=Ford%20F-150", "All vehicles")):
         r = client.get(path)
         assert r.status_code == 200 and text in r.text, path
+    assert client.get("/?job=bogus").status_code == 400
+    assert client.get("/transmissions", follow_redirects=False).headers["location"] == "/?job=trans"
 
 
 def test_trans_type_names_the_transmission():

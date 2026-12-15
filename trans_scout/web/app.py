@@ -64,51 +64,56 @@ def _convos_by_listing(conn: Any) -> dict[int, Any]:
     return {r["listing_id"]: r for r in conn.execute("SELECT * FROM conversations")}
 
 
+JOBS = ("all", "trans", "engine", "unconfirmed")
+
+
 @app.get("/", response_class=HTMLResponse)
-def feed(request: Request, source: str | None = None, failure: str | None = None, show: str = "active"):
+def feed(request: Request, job: str = "all", group: str = "", show: str = "active"):
+    """All makes in one place: Top deals, then transmission and engine jobs; vague or unverified leads apart."""
+    if job not in JOBS:
+        raise HTTPException(400, "bad section")
     stages = {"active": ACTIVE, "passed": ("passed", "lost", "cold")}.get(show, ACTIVE)
-    if source not in (None, "", "ksl", "facebook", "copart"):
-        raise HTTPException(400, "bad source")
     with db.session() as conn:
-        rows = db.leads(conn, stages=stages, source=source or None)
+        rows = db.leads(conn, stages=stages)
         conv = _convos_by_listing(conn)
-    cards = [c for c in (views.card(r, conv.get(r["id"])) for r in rows) if not c["family"]]
-    if failure in ("Transmission", "AFM"):
-        cards = [c for c in cards if failure in c["failures"]]
-    cards.sort(key=views.sort_key)
-    return page(request, "feed.html", {
-        "cards": cards, "source": source or "", "failure": failure or "", "show": show, "tab": "leads",
-        "section": "gm", "counts": _section_counts()})
+    every = [views.card(r, conv.get(r["id"])) for r in rows]
+    groups = sorted({c["group"] for c in every})
+    cards = [c for c in every if not group or c["group"] == group]
+    confirmed = [c for c in cards if c["confirmed"] or c["convo_tone"] in ("todo", "good")]
+    unconfirmed = [c for c in cards if c not in confirmed]
+    floor = settings()["app"]["featured_min_profit"]
+    top = sorted((c for c in confirmed if views.featured(c, floor)), key=views.sort_key)
+    counts = {"all": len(confirmed), "trans": sum(bool(c["trans_job"]) for c in confirmed),
+              "engine": sum(bool(c["engine_job"]) for c in confirmed), "unconfirmed": len(unconfirmed)}
+    ctx = {"job": job, "group": group, "groups": groups, "show": show, "counts": counts, "floor": floor,
+           "tab": "leads", "top": [], "sections": []}
+    if job == "unconfirmed":
+        ctx["sections"] = [{"label": "Unconfirmed", "cards": sorted(unconfirmed, key=views.sort_key)}]
+    elif job == "trans":
+        ctx["sections"] = views.grouped(confirmed, "trans_job")
+    elif job == "engine":
+        ctx["sections"] = views.grouped(confirmed, "engine_job")
+    else:
+        top_ids = {c["id"] for c in top}
+        rest = [c for c in confirmed if c["id"] not in top_ids]
+        ctx["top"] = top
+        ctx["sections"] = [s for s in (
+            {"label": "Transmission jobs", "cards": sorted((c for c in rest if c["trans_job"]), key=views.sort_key)},
+            {"label": "Engine jobs", "cards": sorted((c for c in rest if c["engine_job"] and not c["trans_job"]),
+                                                     key=views.sort_key)},
+            {"label": "Other jobs", "cards": sorted((c for c in rest if not c["trans_job"] and not c["engine_job"]),
+                                                    key=views.sort_key)}) if s["cards"]]
+    return page(request, "feed.html", ctx)
 
 
-def _active_cards() -> list[dict[str, Any]]:
-    with db.session() as conn:
-        rows = db.leads(conn, stages=ACTIVE)
-        conv = _convos_by_listing(conn)
-    return [views.card(r, conv.get(r["id"])) for r in rows]
+@app.get("/other")
+def other_redirect():
+    return RedirectResponse("/", status_code=307)
 
 
-def _section_counts() -> dict[str, int]:
-    cards = _active_cards()
-    return {"gm": sum(not c["family"] for c in cards), "other": sum(bool(c["family"]) for c in cards),
-            "trans": sum(bool(c["trans_job"]) for c in cards)}
-
-
-@app.get("/other", response_class=HTMLResponse)
-def other(request: Request):
-    """'Other deals': one section per vehicle family."""
-    cards = _active_cards()
-    sections = views.family_sections([c for c in cards if c["family"]])
-    return page(request, "other.html", {"sections": sections, "tab": "leads", "section": "other",
-                                        "counts": _section_counts()})
-
-
-@app.get("/transmissions", response_class=HTMLResponse)
-def transmissions(request: Request):
-    """Every transmission job, GM and other makes, grouped by transmission."""
-    groups = views.trans_sections(_active_cards())
-    return page(request, "transmissions.html", {"groups": groups, "tab": "leads", "section": "trans",
-                                                "counts": _section_counts()})
+@app.get("/transmissions")
+def trans_redirect():
+    return RedirectResponse("/?job=trans", status_code=307)
 
 
 @app.get("/listing/{listing_id}", response_class=HTMLResponse)

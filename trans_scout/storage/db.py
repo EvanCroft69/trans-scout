@@ -301,6 +301,17 @@ def needs_analysis(conn: sqlite3.Connection, version: str | tuple[str, ...], lim
         "ORDER BY first_seen DESC LIMIT ?", (*versions, limit)).fetchall()
 
 
+def set_verification(conn: sqlite3.Connection, listing_id: int, passed: bool, notes: tuple[str, ...]) -> None:
+    """Record the strict second read inside the stored analysis."""
+    conn.execute("UPDATE listings SET analysis=json_set(analysis, '$.verified', json(?), '$.verify_notes', json(?)) "
+                 "WHERE id=?", ("true" if passed else "false", json.dumps(list(notes)), listing_id))
+
+
+def unverified_targets(conn: sqlite3.Connection) -> list[sqlite3.Row]:
+    return conn.execute("SELECT * FROM listings WHERE is_target=1 AND active=1 "
+                        "AND json_extract(analysis,'$.verified') IS NULL").fetchall()
+
+
 def set_model(conn: sqlite3.Connection, listing_id: int, model: str | None) -> None:
     """Store the normalized model name so comps can be matched."""
     conn.execute("UPDATE listings SET model=? WHERE id=?", (model, listing_id))

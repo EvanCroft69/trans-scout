@@ -71,6 +71,9 @@ class Analysis:
     cab: str | None = None            # regular | extended | crew from photos
     family: str | None = None         # "Other deals" family key (config/families.yaml); None = GM section
     failures: tuple[str, ...] = ()    # family failure keys the listing describes (yes or maybe)
+    failures_yes: tuple[str, ...] = ()  # the subset the listing states outright ("yes")
+    verified: bool | None = None      # strict second read: True passed, False failed, None not run yet
+    verify_notes: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)

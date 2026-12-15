@@ -130,10 +130,12 @@ def parse_family(data: Mapping[str, Any], keys: tuple[str, ...]) -> dict[str, An
     """Validate the family reader's JSON (untrusted model output) into Analysis fields."""
     raw = data.get("failures") if isinstance(data.get("failures"), Mapping) else {}
     failed = tuple(k for k in keys if _verdict(raw.get(k, "no")) is not Verdict.NO)
+    sure = tuple(k for k in keys if _verdict(raw.get(k, "no")) is Verdict.YES)
     title = str(data.get("title_status") or "unknown").lower()
     return {
         "is_parts": bool(data.get("is_parts")),
         "failures": failed,
+        "failures_yes": sure,
         "confidence": max(0.0, min(1.0, _num(data.get("confidence")) or 0.0)),
         "symptoms": tuple(str(s)[:120] for s in (data.get("symptoms") or [])[:8]),
         "engine_damage": bool(data.get("engine_damage")),
@@ -165,3 +167,30 @@ def analyze_family(listing: Listing, family: Any, cfg: Mapping[str, Any], *, cha
     if listing.title_status and fields["title_status"] == "unknown":
         fields["title_status"] = listing.title_status
     return Analysis(**fields), is_parts
+
+
+VERIFY_VERSION = "verify_v1"
+
+
+def parse_verify(data: Mapping[str, Any]) -> tuple[bool, tuple[str, ...]]:
+    """(passed, notes) from the strict second read (untrusted model output). Missing checks count as failures."""
+    checks = {"whole_vehicle": "not a whole vehicle for sale", "right_vehicle": "listing contradicts the vehicle",
+              "failure_described": "the failure isn't clearly described", "not_fixed": "already fixed"}
+    notes = [msg for key, msg in checks.items() if data.get(key) is not True]
+    breakers = [str(b)[:80] for b in (data.get("deal_breakers") or [])[:5] if str(b).strip()]
+    notes += breakers
+    reason = str(data.get("reason") or "")[:200]
+    passed = not notes
+    return passed, tuple(([reason] if reason else []) + notes)
+
+
+def verify_lead(listing: Listing, vehicle: str, failures: str, cfg: Mapping[str, Any], *,
+                chat: ChatFn = chat_json) -> tuple[bool, tuple[str, ...]]:
+    """Strict second read of a lead before it can be featured or offered on."""
+    prompt = fill((PROMPTS / "verify_v1.txt").read_text(),
+        vehicle=vehicle, failures=failures,
+        title=listing.title, price=listing.price, year=listing.year, mileage=listing.mileage,
+        engine=listing.engine or "", title_status=listing.title_status or "",
+        description=(listing.description or "")[:4000],
+    )
+    return parse_verify(chat(prompt, model=cfg["llm"]["text_model"], cfg=cfg))

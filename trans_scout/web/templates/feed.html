@@ -1,13 +1,20 @@
 {% extends "base.html" %}{% block body %}
 {% include "_sections.html" %}
-<div class="chips">
-  {% set q = '&show=' ~ show if show != 'active' else '' %}
-  <a class="chip {{ 'on' if not failure }}" href="/?{{ q }}">All</a>
-  <a class="chip {{ 'on' if failure=='Transmission' }}" href="/?failure=Transmission{{ q }}">Transmission</a>
-  <a class="chip {{ 'on' if failure=='AFM' }}" href="/?failure=AFM{{ q }}">AFM</a>
-  <a class="chip {{ 'on' if show=='passed' }}" href="/?show={{ 'active' if show=='passed' else 'passed' }}">{{ 'Back to active' if show=='passed' else 'Passed / lost' }}</a>
-</div>
-<p class="count">{{ cards|length }} {{ 'lead' if cards|length == 1 else 'leads' }} · needs-you first, then best profit</p>
-{% for c in cards %}{% include "_card.html" %}{% else %}
-<p class="empty">No leads yet. The bot adds them here as it finds failed vehicles, and pings your phone.</p>{% endfor %}
+{% if job == 'all' %}
+  <h2 class="sec">Top deals <small>confirmed · {{ floor|money }}+ profit at target</small></h2>
+  {% for c in top %}<div class="featured">{% include "_card.html" %}</div>
+  {% else %}<p class="fam-none">Nothing confirmed at {{ floor|money }}+ right now. The best confirmed leads are below.</p>{% endfor %}
+{% elif job == 'unconfirmed' %}
+  <p class="count">The seller only hints at a problem, or the stricter second read found a reason to doubt it. No offers
+  are drafted for these unless you decide to message one yourself.</p>
+{% endif %}
+{% for s in sections %}
+<section class="fam">
+  <details open>
+    <summary><div class="fam-h"><b>{{ s.label }}</b><span class="n {{ 'on' if s.viable or s.cards|selectattr('viable')|list }}">{{ s.cards|length }}</span></div>
+      {% if s.best %}<div class="fam-sub">best {{ s.best|money }} profit at target</div>{% endif %}</summary>
+    {% for c in s.cards %}{% include "_card.html" %}{% endfor %}
+  </details>
+</section>
+{% else %}{% if job != 'all' or not top %}<p class="empty">Nothing here yet. The bot adds leads as it finds them and pings your phone.</p>{% endif %}{% endfor %}
 {% endblock %}

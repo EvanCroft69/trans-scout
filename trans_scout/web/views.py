@@ -61,6 +61,18 @@ def card(row: Any, convo: Any | None = None) -> dict[str, Any]:
     if fam:
         failures = [ff.label for ff in fam_failures]
     trans_job = trans_type(f, a, fam_failures)
+    engine_job = engine_type(a, fam_failures)
+    sure = (set(a.get("failures_yes") or []) & set(a.get("failures") or []) if fam
+            else {k for k in ("trans_failure", "afm_failure") if a.get(k) == "yes"})
+    confirmed = a.get("verified") is True and bool(sure)
+    if confirmed:
+        why_not = None
+    elif a.get("verified") is False:
+        why_not = "; ".join((a.get("verify_notes") or ["didn't pass the second read"])[:2])
+    elif not sure:
+        why_not = "the seller only hints at a problem"
+    else:
+        why_not = "second read pending"
     keys = row.keys()
     viable = bool(v) and v.get("walk_away", 0) > 0 and v.get("target", 0) > 0
     label, tone = CONVO_LABEL.get(convo["status"], (convo["status"], "info")) if convo else (None, None)
@@ -90,8 +102,39 @@ def card(row: Any, convo: Any | None = None) -> dict[str, Any]:
         "gen_off": bool(f) and f.get("platform") in GATED and f.get("platform") not in cfg["capital"]["generations"],
         "convo_id": convo["id"] if convo else None, "convo_label": label, "convo_tone": tone,
         "family": fam.key if fam else None, "family_label": fam.label if fam else None,
-        "trans_job": trans_job,
+        "trans_job": trans_job, "engine_job": engine_job, "confirmed": confirmed, "why_not": why_not,
+        "group": fam.label.split(" (")[0] if fam else GM_GROUP,
+        "profit_at_target": (v["fast_sale"] - costs - v["target"]) if viable else None,
     }
+
+
+GM_GROUP = "GM full-size trucks & SUVs"
+ENGINE_KEYS = {"lifters", "phasers", "ecoboost_chain", "timing_chain", "head_gasket", "oil_burn", "rocker",
+               "oil_cooler", "engine", "vcm", "water_pump"}
+
+
+def engine_type(a: dict[str, Any], fam_failures: list[Any]) -> str | None:
+    for ff in fam_failures:
+        if ff.key in ENGINE_KEYS:
+            return ff.label.split(" (")[0]
+    if a.get("afm_failure") in ("yes", "maybe"):
+        return "GM AFM/DOD lifters"
+    return None
+
+
+def featured(c: dict[str, Any], min_profit: int) -> bool:
+    return c["confirmed"] and c["viable"] and (c["profit_at_target"] or 0) >= min_profit
+
+
+def grouped(cards: list[dict[str, Any]], key: str) -> list[dict[str, Any]]:
+    """Group cards by c[key] (a job type), biggest-profit groups first."""
+    groups: dict[str, list[dict[str, Any]]] = {}
+    for c in cards:
+        if c[key]:
+            groups.setdefault(c[key], []).append(c)
+    out = [{"label": k, "cards": sorted(v, key=sort_key), "viable": sum(c["viable"] for c in v),
+            "best": max((c["profit_at_target"] or 0) for c in v)} for k, v in groups.items()]
+    return sorted(out, key=lambda g: (-g["best"], -len(g["cards"]), g["label"]))
 
 
 TRANS_KEYS = {"trans", "dsg", "cvt"}
@@ -136,9 +179,11 @@ def trans_sections(cards: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 
 def sort_key(c: dict[str, Any]) -> tuple:
-    """Things that need you first, then viable leads by profit at asking price, non-viable last."""
+    """Things that need you first, then confirmed viable leads by profit at target, then the rest."""
     urgent = c["convo_tone"] == "todo" or c["convo_tone"] == "good"
-    return (not urgent, not c["viable"], -(c["profit_at_ask"] if c["profit_at_ask"] is not None else -10**9))
+    profit = c.get("profit_at_target")
+    return (not urgent, not c["viable"], not c.get("confirmed", False),
+            -(profit if profit is not None else -10**9))
 
 
 def bot_status(conn: Any, hot: bool) -> dict[str, Any]:

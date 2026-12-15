@@ -191,6 +191,45 @@ def evaluate(conn: sqlite3.Connection, row: sqlite3.Row, cfg: Mapping[str, Any],
     return target
 
 
+def describe_lead(row: Any) -> tuple[str, str]:
+    """(vehicle, failures) in words, for the strict second read."""
+    a = json.loads(row["analysis"] or "{}")
+    f = json.loads(row["fitment"] or "{}") if row["fitment"] else {}
+    fam = fam_mod.load().get(a.get("family"))
+    year = row["year"] or ""
+    if fam:
+        names = [x.label for k in a.get("failures") or [] if (x := fam.failure(k))]
+        return f"{year} {fam.label}", "; ".join(names) or "unknown"
+    model = row["model"] or fit.normalize_model(row["title"]) or row["title"]
+    trans = f.get("trans")
+    vehicle = f"{year} {model}" + (f" ({trans} automatic transmission)" if trans not in (None, "none", "either")
+                                    else " (automatic transmission)")
+    parts = []
+    if a.get("trans_failure") in ("yes", "maybe"):
+        parts.append("failed automatic transmission")
+    if a.get("afm_failure") in ("yes", "maybe"):
+        parts.append("AFM/DOD lifter or cam failure (V8 cylinder deactivation)")
+    return vehicle, "; ".join(parts) or "unknown"
+
+
+def verify_targets(conn: sqlite3.Connection, cfg: Mapping[str, Any],
+                   verify: Callable[..., tuple[bool, tuple[str, ...]]] | None = None) -> dict[str, int]:
+    """Strict second read of every lead that hasn't had one. Only leads that pass can be featured or offered on."""
+    stats = {"verified": 0, "failed": 0, "errors": 0}
+    for row in db.unverified_targets(conn):
+        vehicle, failures = describe_lead(row)
+        try:
+            passed, notes = (verify or reader.verify_lead)(row_to_listing(row), vehicle, failures, cfg)
+        except LLMError as exc:
+            stats["errors"] += 1
+            log.warning("verify failed for listing %s: %s", row["id"], exc)
+            continue
+        db.set_verification(conn, row["id"], passed, notes)
+        conn.commit()
+        stats["verified" if passed else "failed"] += 1
+    return stats
+
+
 def run(conn: sqlite3.Connection, cfg: Mapping[str, Any], limit: int = 50) -> dict[str, int]:
     stats = {"analyzed": 0, "targets": 0, "errors": 0}
     llm_failures = 0
@@ -213,6 +252,8 @@ def run(conn: sqlite3.Connection, cfg: Mapping[str, Any], limit: int = 50) -> di
             stats["errors"] += 1
             log.exception("evaluate failed for listing %s", row["id"])
         conn.commit()
+    if stats["targets"]:
+        stats.update(verify_targets(conn, cfg))
     return stats
 
 
@@ -224,6 +265,8 @@ def stored_analysis(row: Any) -> Analysis:
     fields["symptoms"] = tuple(fields.get("symptoms") or ())
     fields["visible_damage"] = tuple(fields.get("visible_damage") or ())
     fields["failures"] = tuple(fields.get("failures") or ())
+    fields["failures_yes"] = tuple(fields.get("failures_yes") or ())
+    fields["verify_notes"] = tuple(fields.get("verify_notes") or ())
     return Analysis(**fields)
 
 

@@ -135,3 +135,27 @@ def test_family_vehicle_is_priced_on_its_parts_cost_and_reference(conn):
 def test_running_family_vehicle_is_not_a_lead(conn):
     row = add(conn, "f2", "2012 Ford F-150 XLT", 9000, 2012, engine=None)
     assert not pipeline.evaluate(conn, row, CFG, analyze=fake(Analysis(family="f150")))
+
+
+def test_second_read_is_strict_and_stored(conn):
+    import json
+    from trans_scout.analysis.reader import parse_verify
+    ok = {"whole_vehicle": True, "right_vehicle": True, "failure_described": True, "not_fixed": True,
+          "deal_breakers": [], "reason": "says the 6L80 slips"}
+    assert parse_verify(ok)[0] is True
+    assert parse_verify({**ok, "failure_described": False})[0] is False
+    assert parse_verify({**ok, "deal_breakers": ["no title"]}) == (False, ("says the 6L80 slips", "no title"))
+    assert parse_verify({})[0] is False                                  # missing checks never pass
+
+    row = add(conn, "v1", "2012 Chevrolet Silverado 1500 LT", 2500, 2012)
+    pipeline.evaluate(conn, row, CFG, analyze=fake(Analysis(trans_failure=Verdict.YES, grade="B")))
+    conn.commit()
+    seen = {}
+    def verify(listing, vehicle, failures, cfg):
+        seen.update(vehicle=vehicle, failures=failures)
+        return False, ("no title",)
+    assert pipeline.verify_targets(conn, CFG, verify=verify) == {"verified": 0, "failed": 1, "errors": 0}
+    a = json.loads(db.get_listing(conn, row["id"])["analysis"])
+    assert a["verified"] is False and a["verify_notes"] == ["no title"]
+    assert "transmission" in seen["failures"] and "2012" in seen["vehicle"]
+    assert pipeline.verify_targets(conn, CFG, verify=verify)["failed"] == 0    # each lead is read once

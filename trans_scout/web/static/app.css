@@ -158,3 +158,10 @@ details.box summary { font-weight:700; cursor:pointer; }
 .fam-fail { display:flex; flex-wrap:wrap; gap:4px; margin:6px 2px; }
 .fam-none { color:var(--muted); font-size:13px; margin:6px 4px 2px; }
 .fam.quiet summary { opacity:.75; }
+.vfilter { display:flex; gap:6px; align-items:center; margin:0 0 6px; }
+.vfilter select { flex:1; min-width:0; padding:8px 10px; border-radius:10px; border:1px solid var(--line); background:var(--card); color:var(--ink); font-size:14px; }
+h2.sec { font-size:17px; margin:14px 2px 6px; }
+h2.sec small { display:block; font-size:12px; font-weight:400; color:var(--muted); }
+.featured .card { border:2px solid var(--good, #1a7f37); }
+.why { font-size:12px; color:var(--warn, #9a6700); margin:2px 0 4px; }
+.b.good { background:var(--good, #1a7f37); color:#fff; }

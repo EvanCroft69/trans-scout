@@ -1,5 +1,15 @@
+{% set g = '&group=' ~ group|urlencode if group else '' %}
 <div class="seg">
-  <a class="{{ 'on' if section=='gm' }}" href="/">GM trucks<span>{{ counts.gm }}</span></a>
-  <a class="{{ 'on' if section=='other' }}" href="/other">Other makes<span>{{ counts.other }}</span></a>
-  <a class="{{ 'on' if section=='trans' }}" href="/transmissions">Transmissions<span>{{ counts.trans }}</span></a>
+  <a class="{{ 'on' if job=='all' }}" href="/?job=all{{ g }}">All<span>{{ counts.all }}</span></a>
+  <a class="{{ 'on' if job=='trans' }}" href="/?job=trans{{ g }}">Transmission<span>{{ counts.trans }}</span></a>
+  <a class="{{ 'on' if job=='engine' }}" href="/?job=engine{{ g }}">Engine<span>{{ counts.engine }}</span></a>
+  <a class="{{ 'on' if job=='unconfirmed' }}" href="/?job=unconfirmed{{ g }}">Unconfirmed<span>{{ counts.unconfirmed }}</span></a>
 </div>
+<form class="vfilter" method="get" action="/">
+  <input type="hidden" name="job" value="{{ job }}">
+  <select name="group" onchange="this.form.submit()" aria-label="Vehicle">
+    <option value="">All vehicles</option>
+    {% for name in groups %}<option value="{{ name }}" {{ 'selected' if name == group }}>{{ name }}</option>{% endfor %}
+  </select>
+  <a class="chip {{ 'on' if show=='passed' }}" href="/?job={{ job }}{{ g }}&show={{ 'active' if show=='passed' else 'passed' }}">{{ 'Back to active' if show=='passed' else 'Passed / lost' }}</a>
+</form>

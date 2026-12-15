@@ -27,6 +27,34 @@ families:
     values:
       default: [[2009, 2012, 7000], [2013, 2015, 10000], [2016, 2018, 13000]]
 
+  toyota-4x4:
+    label: Toyota Tacoma / 4Runner / Tundra / Sequoia / FJ / GX
+    models: ['\btacoma\b', '\b4 ?runner\b', '\btundra\b', '\bsequoia\b', '\bfj ?cruiser\b', '\bgx ?470\b']
+    exclude: '\b(manual|diesel|2\.4|2\.7(?!.*4x4))\b'
+    years: [1996, 2015]
+    failures:
+      trans: {label: "automatic transmission (A340/A750)", parts: 1000, clues: "slipping, won't shift, no reverse, flare, needs transmission"}
+      head_gasket: {label: "head gaskets (3.4 / 4.0)", parts: 700, clues: "head gasket, overheating, coolant loss, white smoke"}
+      engine: {label: "engine (used engine)", parts: 2000, clues: "engine knock, rod knock, needs engine, blown motor, spun bearing"}
+    values:
+      default: [[1996, 2004, 6000], [2005, 2009, 10000], [2010, 2015, 14000]]
+      tacoma: [[1996, 2004, 6500], [2005, 2010, 12000], [2011, 2015, 15000]]
+      4runner: [[1996, 2002, 6000], [2003, 2009, 9000], [2010, 2015, 17000]]
+      tundra: [[2000, 2006, 7000], [2007, 2013, 13000], [2014, 2015, 18000]]
+      sequoia: [[2001, 2007, 6500], [2008, 2012, 12000], [2013, 2015, 16000]]
+
+  nissan-smod:
+    label: Nissan Frontier / Xterra / Pathfinder (radiator-killed transmission)
+    models: ['\bfrontier\b', '\bxterra\b', '\bpathfinder\b']
+    exclude: '\b(manual|4 ?cyl|2\.5)\b'
+    years: [2005, 2010]
+    failures:
+      trans: {label: "transmission + radiator (coolant in trans)", parts: 1100, clues: "coolant in transmission, strawberry milkshake, radiator, slipping, won't shift, needs transmission"}
+    values:
+      default: [[2005, 2010, 5500]]
+      frontier: [[2005, 2010, 6500]]
+      xterra: [[2005, 2010, 6000]]
+
   mopar-suv:
     label: Grand Cherokee / Durango
     models: ['\bgrand cherokee\b', '\bdurango\b']
@@ -219,5 +247,7 @@ search:
   - [jeep, 2011, 2020, 9000, [jeep]]
   - [honda, 2001, 2011, 3500, [honda]]
   - [ford, 2007, 2019, 3000, [ford]]
+  - [toyota, 1996, 2015, 8000, [toyota]]
+  - [nissan, 2005, 2010, 3500, [nissan]]
 
-keywords: ["needs transmission", "transmission slipping", "hemi tick", "head gasket", "timing chain", "engine knock"]
+keywords: ["tacoma transmission", "xterra transmission", "needs transmission", "transmission slipping", "hemi tick", "head gasket", "timing chain", "engine knock"]
