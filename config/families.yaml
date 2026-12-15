@@ -1,0 +1,223 @@
+# "Other deals": non-GM-transmission vehicles with a well-known failure that tanks the price, a predictable fix,
+# and quick resale in Utah. Each family is matched by title + year, read by the AI with its own failure list,
+# valued against its own quick-sale table, and shown in the app's Other tab.
+#
+#   models:   regexes matched against the lower-case title (first family that matches wins)
+#   exclude:  title regex that rules a listing out (wrong engine, diesel, ...)
+#   years:    [from, to]
+#   failures: key -> label, parts (PARTS ONLY, no labor: kit/used unit + gaskets + fluids, Dec 2026 prices),
+#             clues (what a seller writes)
+#   values:   quick-sale value once repaired, private party, Utah, ~200k miles, priced to sell in 1-2 weeks.
+#             Conservative on purpose (same basis as the GM references). Per model when they differ; "default"
+#             otherwise. A ceiling: live comps can only pull it down.
+#   search:   Facebook pages: [slug, from_year, to_year, max_price, words that mark a real result]
+#   keywords: regular-Marketplace searches (newest first) for vehicles posted outside the Vehicles category
+#
+# Values and parts are estimates until real sales calibrate them (enter sale prices on the Deals page).
+
+families:
+  ram-hemi:
+    label: Ram 1500 5.7 Hemi
+    models: ['\bram\b.*\b1500\b', '\b1500\b.*\bram\b', '\bdodge ram\b(?!.*\b(2500|3500)\b)']
+    exclude: '\b(ecodiesel|eco diesel|diesel|cummins|3\.0|3\.6|v6|4\.7|2500|3500)\b'
+    years: [2009, 2018]
+    failures:
+      lifters: {label: "Hemi lifters/cam (MDS)", parts: 900, clues: "hemi tick, lifter tick, ticking, misfire, MDS, bad lifter, cam wiped, P0300-P0308"}
+      trans: {label: "transmission (545RFE/8HP)", parts: 1000, clues: "slipping, won't shift, no reverse, limp mode, needs transmission"}
+    values:
+      default: [[2009, 2012, 7000], [2013, 2015, 10000], [2016, 2018, 13000]]
+
+  mopar-suv:
+    label: Grand Cherokee / Durango
+    models: ['\bgrand cherokee\b', '\bdurango\b']
+    exclude: '\b(diesel|ecodiesel|srt|trackhawk|hellcat)\b'
+    years: [2011, 2020]
+    failures:
+      lifters: {label: "5.7 Hemi lifters/cam", parts: 900, clues: "hemi tick, lifter tick, misfire, MDS, cam"}
+      oil_cooler: {label: "3.6 oil cooler / rocker tick", parts: 400, clues: "oil cooler leak, oil filter housing, rocker arm tick, ticking 3.6"}
+      trans: {label: "transmission", parts: 1000, clues: "slipping, won't shift, limp mode, needs transmission"}
+    values:
+      default: [[2011, 2013, 7000], [2014, 2016, 9500], [2017, 2020, 13000]]
+
+  wrangler:
+    label: Jeep Wrangler 3.6
+    models: ['\bwrangler\b']
+    exclude: '\b(diesel|ecodiesel|2\.0|4xe|hybrid)\b'
+    years: [2012, 2018]
+    failures:
+      oil_cooler: {label: "3.6 oil cooler / rocker tick", parts: 400, clues: "oil cooler leak, oil filter housing, rocker arm tick, ticking, misfire"}
+      trans: {label: "transmission", parts: 1000, clues: "slipping, won't shift, needs transmission"}
+    values:
+      default: [[2012, 2014, 13000], [2015, 2018, 16000]]
+
+  f150:
+    label: Ford F-150 (5.4 / 3.5 EcoBoost / 6R80)
+    models: ['\bf[- ]?150\b']
+    exclude: '\b(raptor|lightning|diesel|power ?stroke|2\.7)\b'
+    years: [2004, 2017]
+    failures:
+      phasers: {label: "5.4 3V cam phasers/timing", parts: 800, clues: "cam phaser, ticking, knocking at idle, timing chain, P0011, P0021, VCT"}
+      ecoboost_chain: {label: "3.5 EcoBoost timing chain", parts: 1000, clues: "timing chain, rattle on start, cam phaser, P0016, P0017"}
+      trans: {label: "transmission (6R80/4R75)", parts: 900, clues: "slipping, harsh shift, won't shift, limp mode, no reverse, needs transmission"}
+    values:
+      default: [[2004, 2008, 4500], [2009, 2010, 6500], [2011, 2014, 9000], [2015, 2017, 14000]]
+
+  expedition:
+    label: Ford Expedition
+    models: ['\bexpedition\b']
+    exclude: '\b(diesel)\b'
+    years: [2007, 2017]
+    failures:
+      phasers: {label: "5.4 3V cam phasers/timing", parts: 800, clues: "cam phaser, ticking, knocking at idle, timing chain, VCT"}
+      ecoboost_chain: {label: "3.5 EcoBoost timing chain", parts: 1000, clues: "timing chain, rattle on start, cam phaser"}
+      trans: {label: "transmission (6R80)", parts: 900, clues: "slipping, won't shift, limp mode, needs transmission"}
+    values:
+      default: [[2007, 2010, 5500], [2011, 2014, 8000], [2015, 2017, 15000]]
+
+  explorer:
+    label: Ford Explorer 3.5
+    models: ['\bexplorer\b(?!.*\bsport trac\b)']
+    exclude: '\b(2\.0|2\.3|ecoboost 4|hybrid)\b'
+    years: [2011, 2019]
+    failures:
+      water_pump: {label: "internal water pump (3.5)", parts: 500, clues: "water pump, coolant in oil, losing coolant, overheating, milky oil"}
+      ptu: {label: "PTU / transfer unit", parts: 400, clues: "PTU, transfer case, grinding, gear oil smell"}
+      trans: {label: "transmission (6F50/6F55)", parts: 1000, clues: "slipping, won't shift, limp mode, needs transmission"}
+    values:
+      default: [[2011, 2015, 6000], [2016, 2019, 10000]]
+
+  vw-20t:
+    label: VW 2.0T (Jetta GLI / GTI / Passat / CC / Tiguan)
+    models: ['\b(jetta|gli|gti|golf|passat|cc|tiguan|eos)\b']
+    exclude: '\b(tdi|diesel|2\.5|1\.4|1\.8t?|hybrid|wagon tdi)\b'
+    years: [2008, 2014]
+    failures:
+      timing_chain: {label: "timing chain tensioner (jumped = valves too)", parts: 900, clues: "timing chain, jumped time, tensioner, won't start after, bent valves, rattle on start"}
+      dsg: {label: "DSG / mechatronic", parts: 1000, clues: "DSG, mechatronic, clunk, flashing PRNDS, won't go into gear"}
+    values:
+      default: [[2008, 2010, 4000], [2011, 2014, 5000]]
+      gti: [[2008, 2010, 5000], [2011, 2014, 6500]]
+      gli: [[2008, 2010, 4500], [2011, 2014, 6000]]
+      tiguan: [[2009, 2011, 4500], [2012, 2014, 6000]]
+
+  subaru-25:
+    label: Subaru 2.5 (Outback / Forester / Legacy / Impreza)
+    models: ['\b(outback|forester|legacy|impreza)\b']
+    exclude: '\b(wrx|sti|turbo|xt|gt|3\.0|3\.6|h6)\b'
+    years: [2000, 2012]
+    failures:
+      head_gasket: {label: "head gaskets", parts: 650, clues: "head gasket, overheating, coolant leak, oil leak at heads, white smoke, bubbles in coolant"}
+      cvt: {label: "CVT / transmission", parts: 1100, clues: "CVT, slipping, shudder, needs transmission"}
+    values:
+      default: [[2000, 2004, 2800], [2005, 2009, 4000], [2010, 2012, 5500]]
+      outback: [[2000, 2004, 3000], [2005, 2009, 4500], [2010, 2012, 6500]]
+
+  honda-v6:
+    label: Honda / Acura V6 (Odyssey / Pilot / Accord / MDX / Ridgeline)
+    models: ['\bodyssey\b', '\bpilot\b', '\baccord\b.*\b(v6|3\.0|3\.5|ex-?l v6)\b', '\bmdx\b', '\bridgeline\b']
+    exclude: '\b(4 ?cyl|2\.4|i4|manual)\b'
+    years: [2001, 2011]
+    failures:
+      trans: {label: "5-speed automatic", parts: 900, clues: "transmission slipping, D4 light flashing, won't shift, harsh shift, needs transmission"}
+      vcm: {label: "VCM misfire / mounts", parts: 400, clues: "VCM, misfire, fouled plugs, oil burning, motor mounts"}
+    values:
+      default: [[2001, 2004, 3000], [2005, 2008, 4000], [2009, 2011, 5500]]
+      pilot: [[2003, 2008, 4500], [2009, 2011, 6500]]
+      ridgeline: [[2006, 2011, 7500]]
+
+  gm-lambda:
+    label: Traverse / Acadia / Enclave / Outlook
+    models: ['\btraverse\b', '\bacadia\b', '\benclave\b', '\boutlook\b']
+    exclude: '\b(diesel)\b'
+    years: [2009, 2017]
+    failures:
+      timing_chain: {label: "3.6 timing chains", parts: 550, clues: "timing chain, P0008, P0017, check engine stretch, rattle"}
+      trans: {label: "6T75 transmission (wave plate)", parts: 800, clues: "no 3-5-R, no reverse, slipping, won't shift, needs transmission"}
+    values:
+      default: [[2009, 2012, 4500], [2013, 2017, 8000]]
+
+  gm-equinox:
+    label: Equinox / Terrain 2.4
+    models: ['\bequinox\b', '\bterrain\b']
+    exclude: '\b(3\.0|3\.6|v6|diesel|1\.5|2\.0t?)\b'
+    years: [2010, 2017]
+    failures:
+      timing_chain: {label: "2.4 timing chain", parts: 350, clues: "timing chain, P0008, P0016, rattle"}
+      oil_burn: {label: "oil consumption (pistons/rings)", parts: 700, clues: "burning oil, oil consumption, low oil, piston rings"}
+      trans: {label: "6T45 transmission", parts: 900, clues: "slipping, harsh shift, won't shift, no reverse, needs transmission"}
+    values:
+      default: [[2010, 2013, 4000], [2014, 2017, 6500]]
+
+  minivan:
+    label: Grand Caravan / Town & Country
+    models: ['\bgrand caravan\b', '\bcaravan\b', '\btown (and|&) country\b', '\bt&c\b', '\broutan\b']
+    exclude: '\b(3\.3|3\.8)\b'
+    years: [2008, 2020]
+    failures:
+      trans: {label: "62TE transmission", parts: 1000, clues: "slipping, limp mode, won't shift, stuck in 2nd, needs transmission"}
+      rocker: {label: "3.6 rocker tick / oil cooler", parts: 400, clues: "ticking, rocker arm, oil cooler leak, misfire"}
+    values:
+      default: [[2008, 2010, 3500], [2011, 2016, 5500], [2017, 2020, 8500]]
+
+  theta2:
+    label: Hyundai / Kia Theta II (Sonata / Optima / Santa Fe Sport / Sorento)
+    models: ['\bsonata\b', '\boptima\b', '\bsanta fe\b', '\bsorento\b']
+    exclude: '\b(hybrid|3\.3|v6|1\.6)\b'
+    years: [2011, 2019]
+    failures:
+      engine: {label: "Theta II engine (used engine)", parts: 1800, clues: "engine knock, rod knock, seized, engine failure, needs engine, blown motor"}
+    values:
+      default: [[2011, 2014, 4500], [2015, 2019, 7000]]
+
+  gm-4l60-small:
+    label: Trailblazer / Envoy / Colorado / Canyon / H3 (4L60E)
+    models: ['\btrailblazer\b', '\benvoy\b', '\bcolorado\b', '\bcanyon\b', '\bh3\b', '\brainier\b', '\bascender\b']
+    exclude: '\b(manual|diesel|duramax|2\.8|zr2 diesel)\b'
+    years: [2002, 2012]
+    failures:
+      trans: {label: "4L60E / 4L65E transmission", parts: 600, clues: "slipping, no reverse, won't shift, 3-4 slip, limp mode, needs transmission"}
+    values:
+      default: [[2002, 2005, 2800], [2006, 2009, 3800], [2010, 2012, 5500]]
+      h3: [[2006, 2010, 7000]]
+      colorado: [[2004, 2008, 4000], [2009, 2012, 5500]]
+      canyon: [[2004, 2008, 4000], [2009, 2012, 5500]]
+
+  ram-older:
+    label: Ram 1500 / Durango 2002-2008 (45RFE / 545RFE)
+    models: ['\bram\b.*\b1500\b', '\b1500\b.*\bram\b', '\bdodge ram\b(?!.*\b(2500|3500)\b)', '\bdurango\b', '\bdakota\b']
+    exclude: '\b(diesel|cummins|2500|3500|manual|v6|3\.7)\b'
+    years: [2002, 2008]
+    failures:
+      trans: {label: "45RFE / 545RFE transmission", parts: 800, clues: "slipping, limp mode, stuck in 2nd, won't shift, no reverse, needs transmission"}
+      lifters: {label: "5.7 Hemi lifters/cam", parts: 900, clues: "hemi tick, lifter tick, misfire"}
+    values:
+      default: [[2002, 2005, 3500], [2006, 2008, 5000]]
+
+  ford-6f:
+    label: Ford Edge / Flex / Taurus / Escape / Fusion (6F transmissions)
+    models: ['\bedge\b', '\bflex\b', '\btaurus\b', '\bescape\b', '\bfusion\b', '\bmkx\b', '\bmkz\b', '\bmks\b', '\bmkt\b']
+    exclude: '\b(hybrid|energi|manual|electric)\b'
+    years: [2007, 2019]
+    failures:
+      trans: {label: "6F35 / 6F50 / 6F55 transmission", parts: 1000, clues: "slipping, harsh shift, won't shift, limp mode, shudder, needs transmission"}
+      water_pump: {label: "3.5/3.7 internal water pump", parts: 500, clues: "water pump, coolant in oil, losing coolant, overheating"}
+    values:
+      default: [[2007, 2010, 3500], [2011, 2014, 5000], [2015, 2019, 8000]]
+      edge: [[2007, 2010, 4000], [2011, 2014, 6000], [2015, 2019, 9500]]
+      flex: [[2009, 2012, 4500], [2013, 2019, 7500]]
+
+# Facebook pages each scan reads for these families (cheapest first). Chevrolet and GMC are already read for the
+# GM trucks, so Traverse, Acadia, Equinox and Terrain cost no extra page loads.
+search:
+  - [ford-f150, 2004, 2010, 4000, [f150, f-150, f 150]]
+  - [ford-f150, 2011, 2017, 8000, [f150, f-150, f 150]]
+  - [ford-explorer, 2011, 2019, 6000, [explorer]]
+  - [volkswagen, 2008, 2014, 4500, [volkswagen, vw]]
+  - [subaru, 2000, 2012, 3500, [subaru]]
+  - [ram, 2011, 2018, 9000, [ram]]
+  - [dodge, 2008, 2020, 7000, [dodge]]
+  - [jeep, 2011, 2020, 9000, [jeep]]
+  - [honda, 2001, 2011, 3500, [honda]]
+  - [ford, 2007, 2019, 3000, [ford]]
+
+keywords: ["needs transmission", "transmission slipping", "hemi tick", "head gasket", "timing chain", "engine knock"]

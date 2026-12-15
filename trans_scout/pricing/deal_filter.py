@@ -15,7 +15,8 @@ NOT_A_SALE = re.compile(
 PROBLEM_WORDS = re.compile(
     r"\b(needs? (?:a )?(?:trans|transmission|motor|engine|work|tlc)|bad (?:trans|transmission)|slip\w*|"
     r"mechanic(?:'?s)? special|as[- ]is|doesn'?t (?:move|go|shift)|won'?t (?:move|go|shift)|no reverse|"
-    r"lifter|tick\w*|afm|dod|project|not running|non[- ]running|broke|blown)\b", re.I)
+    r"lifter|tick\w*|afm|dod|project|not running|non[- ]running|broke|blown|head gaskets?|timing chain|"
+    r"jumped time|overheat\w*|knock\w*|misfire\w*|cam phasers?|water pump|dsg|cvt|limp mode)\b", re.I)
 PLACEHOLDER = re.compile(r"1234|12345|123456|(\d)\1{2,}")   # $1234, $12345, $1111, $999
 
 

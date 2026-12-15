@@ -65,3 +65,22 @@ def test_cross_site_post_blocked(client):
 
 def test_unknown_host_blocked(client):
     assert client.get("/", headers={"host": "evil.example"}).status_code == 400
+
+
+def test_lead_sections_render():
+    from fastapi.testclient import TestClient
+    from trans_scout.web.app import app
+    client = TestClient(app)
+    for path, text in (("/", "Other makes"), ("/other", "Ford F-150"), ("/transmissions", "Transmissions")):
+        r = client.get(path)
+        assert r.status_code == 200 and text in r.text, path
+
+
+def test_trans_type_names_the_transmission():
+    from trans_scout.web.views import trans_type
+    from trans_scout import families as fm
+    assert trans_type({"trans": "6L80E"}, {"trans_failure": "yes"}, []) == "6L80E"
+    assert trans_type({"trans": "either"}, {"trans_failure": "maybe", "trans_speeds": 4}, []) == "4L60E"
+    assert trans_type({"trans": "6L80E"}, {"afm_failure": "yes"}, []) is None
+    f150 = fm.load().get("f150")
+    assert trans_type({}, {}, [f150.failure("trans")]) == "6R80/4R75"

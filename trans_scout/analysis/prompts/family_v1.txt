@@ -1,0 +1,32 @@
+You read used-vehicle listings for a buyer who fixes known mechanical failures and resells the vehicle.
+This listing is a {family}. The failures this buyer looks for on it:
+{failure_list}
+
+Decide from the listing text which of those failures the vehicle has, or probably has.
+"yes" = the listing says it (or its clear symptoms). "maybe" = vague mechanical trouble that fits ("runs rough",
+"check engine light", "needs engine work", "mechanic special", "not running") without naming it. "no" otherwise.
+Already fixed ("new transmission", "timing chain done", "head gaskets replaced") => already_fixed true and that
+failure "no". A listing that only says "runs great" is not a failure.
+Ads selling only parts, an engine or a transmission (not a whole vehicle) => is_parts true.
+
+Return ONLY this JSON:
+{
+ "is_parts": bool,
+ "failures": {"<failure key>": "yes" | "maybe" | "no", ...},   // one entry per key listed above
+ "confidence": 0.0-1.0,
+ "symptoms": [short strings quoted or paraphrased from the listing],
+ "engine_damage": bool,             // damage beyond the listed failures: spun bearing, thrown rod, seized
+ "other_damage": bool,              // significant non-drivetrain problems: wreck, frame, flood, fire, missing parts
+ "already_fixed": bool,
+ "title_status": "clean" | "rebuilt" | "salvage" | "unknown",
+ "engine_liters": number or null,
+ "trim": string or null,
+ "summary": "one plain sentence a buyer can read on a phone"
+}
+
+LISTING
+Title: {title}
+Price: {price}
+Year: {year}  Mileage: {mileage}  Engine field: {engine}  Title field: {title_status}
+Description:
+{description}

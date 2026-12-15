@@ -72,12 +72,43 @@ def feed(request: Request, source: str | None = None, failure: str | None = None
     with db.session() as conn:
         rows = db.leads(conn, stages=stages, source=source or None)
         conv = _convos_by_listing(conn)
-    cards = [views.card(r, conv.get(r["id"])) for r in rows]
+    cards = [c for c in (views.card(r, conv.get(r["id"])) for r in rows) if not c["family"]]
     if failure in ("Transmission", "AFM"):
         cards = [c for c in cards if failure in c["failures"]]
     cards.sort(key=views.sort_key)
     return page(request, "feed.html", {
-        "cards": cards, "source": source or "", "failure": failure or "", "show": show, "tab": "leads"})
+        "cards": cards, "source": source or "", "failure": failure or "", "show": show, "tab": "leads",
+        "section": "gm", "counts": _section_counts()})
+
+
+def _active_cards() -> list[dict[str, Any]]:
+    with db.session() as conn:
+        rows = db.leads(conn, stages=ACTIVE)
+        conv = _convos_by_listing(conn)
+    return [views.card(r, conv.get(r["id"])) for r in rows]
+
+
+def _section_counts() -> dict[str, int]:
+    cards = _active_cards()
+    return {"gm": sum(not c["family"] for c in cards), "other": sum(bool(c["family"]) for c in cards),
+            "trans": sum(bool(c["trans_job"]) for c in cards)}
+
+
+@app.get("/other", response_class=HTMLResponse)
+def other(request: Request):
+    """'Other deals': one section per vehicle family."""
+    cards = _active_cards()
+    sections = views.family_sections([c for c in cards if c["family"]])
+    return page(request, "other.html", {"sections": sections, "tab": "leads", "section": "other",
+                                        "counts": _section_counts()})
+
+
+@app.get("/transmissions", response_class=HTMLResponse)
+def transmissions(request: Request):
+    """Every transmission job, GM and other makes, grouped by transmission."""
+    groups = views.trans_sections(_active_cards())
+    return page(request, "transmissions.html", {"groups": groups, "tab": "leads", "section": "trans",
+                                                "counts": _section_counts()})
 
 
 @app.get("/listing/{listing_id}", response_class=HTMLResponse)

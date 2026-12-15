@@ -49,7 +49,7 @@ max_price_ratio = 1.0       # asking / fixed value; above it the seller wants mo
 min_price = 400             # $1, $100, $123 placeholders are not real prices
 max_road_miles = 400        # ABSOLUTE cap
 assumed_repair = 1500       # worst case before the AI has read the listing
-max_reads_per_scan = 20     # listings opened per scan, best first (still bounded by the daily page budget)
+max_reads_per_scan = 25     # listings opened per scan, best first (still bounded by the daily page budget)
 scam_ratio = 0.15           # newer trucks (scam_min_year+) asking under 15% of value are almost always scams
 scam_min_year = 2012        #   or down-payment ads ("2018 Suburban LTZ $1,000")
 # Open order: problem words in the title > surfaced by a problem-keyword search > cheap (<= cheap_ratio) > rest
@@ -151,12 +151,12 @@ max_scans_per_day = 6       # full scans per day
 warmup_days = 7             # first week after the bot's first scan:
 warmup_scans_per_day = 4    #   fewer scans while the account builds normal-looking history
 gap_minutes = [120, 180]    # random wait after a scan ends before the next starts
-max_page_loads_per_day = 330  # searches + listing views, all scans combined; the scan stops early at the cap
+max_page_loads_per_day = 450  # searches + listing views, all scans combined; the scan stops early at the cap
 max_message_pages_per_day = 100  # inbox checks + offer/reply sends; separate so scans can't starve replies
 search_pause = [12, 30]     # seconds between searches
 read_pause = [25, 60]       # seconds between opening listings
 empty_streak = 3            # this many searches in a row with 0 results = quiet throttling -> stop + back off
-max_scrolls_per_scan = 400  # result-page scrolls per scan, across all searches (each search also stops at its end)
+max_scrolls_per_scan = 650  # result-page scrolls per scan, across all searches (each search also stops at its end)
 backoff_hours = [6, 24, 72] # 1st, 2nd, 3rd+ block within 7 days
 
 [messaging]

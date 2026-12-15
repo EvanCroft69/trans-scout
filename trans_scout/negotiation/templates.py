@@ -46,16 +46,36 @@ TEMPLATES: dict[str, tuple[str, ...]] = {
 }
 
 _MODEL_WORDS = ("silverado", "sierra", "tahoe", "yukon", "suburban", "avalanche", "escalade", "express",
-                "savana", "camaro", "corvette", "g8")
+                "savana", "camaro", "corvette", "g8", "ram", "durango", "wrangler", "explorer", "expedition",
+                "jetta", "gti", "gli", "passat", "tiguan", "outback", "forester", "legacy", "impreza", "odyssey",
+                "pilot", "accord", "mdx", "ridgeline", "traverse", "acadia", "enclave", "outlook", "equinox",
+                "terrain", "caravan", "sonata", "optima", "sorento")
+_SPECIAL = {"g8": "G8", "gti": "GTI", "gli": "GLI", "mdx": "MDX", "ram": "Ram"}
+_PHRASES = [(r"\bgrand cherokee\b", "Grand Cherokee"), (r"\bf[- ]?150\b", "F-150"),
+            (r"\btown (?:and|&) country\b", "Town & Country"), (r"\bsanta fe\b", "Santa Fe")]
+# How a seller would say each family failure ("I'll do the {problem} myself").
+FAILURE_WORDS = {"lifters": "lifters", "trans": "transmission", "oil_cooler": "oil cooler",
+                 "phasers": "cam phasers", "ecoboost_chain": "timing chain", "timing_chain": "timing chain",
+                 "water_pump": "water pump", "ptu": "PTU", "dsg": "DSG", "head_gasket": "head gaskets",
+                 "cvt": "transmission", "vcm": "misfire", "oil_burn": "oil burning", "rocker": "ticking",
+                 "engine": "engine"}
 
 
 def short_model(title: str) -> str:
     """'2012 GMC Yukon SLT 4x4' -> 'Yukon'. Falls back to 'truck'."""
     low = title.lower()
+    for pattern, name in _PHRASES:
+        if re.search(pattern, low):
+            return name
     for w in _MODEL_WORDS:
         if re.search(rf"\b{w}\b", low):
-            return "G8" if w == "g8" else w.capitalize()
+            return _SPECIAL.get(w, w.capitalize())
     return "truck"
+
+
+def family_problem(failures: tuple[str, ...] | list[str]) -> str:
+    words = list(dict.fromkeys(FAILURE_WORDS.get(f, "repair") for f in failures)) or ["repair"]
+    return " and ".join(words[:2])
 
 
 def problem_words(trans: bool, afm: bool) -> str:
@@ -65,12 +85,12 @@ def problem_words(trans: bool, afm: bool) -> str:
 
 
 def render(kind: str, *, offer: int | None, title: str, trans: bool = True, afm: bool = False,
-           rng: random.Random | None = None) -> tuple[str, int]:
+           rng: random.Random | None = None, problem: str | None = None) -> tuple[str, int]:
     """Returns (text, variant index)."""
     options = TEMPLATES[kind]
     i = (rng or random).randrange(len(options))
     text = (options[i]
             .replace("{offer}", f"{offer:,}" if offer is not None else "")
             .replace("{model}", short_model(title))
-            .replace("{problem}", problem_words(trans, afm)))
+            .replace("{problem}", problem or problem_words(trans, afm)))
     return text, i

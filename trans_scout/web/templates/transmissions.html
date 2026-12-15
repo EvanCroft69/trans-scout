@@ -1,0 +1,16 @@
+{% extends "base.html" %}{% block body %}
+{% include "_sections.html" %}
+<div class="chips">
+  {% for g in groups %}<a class="chip" href="#t{{ loop.index }}">{{ g.label }} · {{ g.cards|length }}</a>{% endfor %}
+</div>
+<p class="count">Every transmission job the bot found, GM and other makes, grouped by transmission.</p>
+{% for g in groups %}
+<section class="fam" id="t{{ loop.index }}">
+  <details open>
+    <summary><div class="fam-h"><b>{{ g.label }}</b><span class="n {{ 'on' if g.viable }}">{{ g.cards|length }}</span></div>
+      <div class="fam-sub">{{ g.viable }} worth an offer</div></summary>
+    {% for c in g.cards %}{% include "_card.html" %}{% endfor %}
+  </details>
+</section>
+{% else %}<p class="empty">No transmission jobs right now. The bot adds them here as it finds them.</p>{% endfor %}
+{% endblock %}

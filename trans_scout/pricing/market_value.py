@@ -116,7 +116,8 @@ def _band(rows: list[Mapping[str, Any]], group: str, year: int, mileage: int | N
 
 
 def estimate_fixed_value(rows: list[Mapping[str, Any]], model: str | None, year: int | None,
-                         mileage: int | None, cfg: Mapping[str, Any]) -> tuple[int | None, int]:
+                         mileage: int | None, cfg: Mapping[str, Any],
+                         group: str | None = None) -> tuple[int | None, int]:
     """(realistic fast-sale price of this vehicle once repaired, number of comps used).
 
     Two signals, blended:
@@ -125,7 +126,7 @@ def estimate_fixed_value(rows: list[Mapping[str, Any]], model: str | None, year:
     - Sold prices: listings that disappeared within sold_window_days of first being seen were most likely
       sold; their last asking price is close to a real fast-sale price. Weighted in as they accumulate.
     """
-    group = comp_group(model)
+    group = group or comp_group(model)
     if group is None or year is None:
         return None, 0
     mv = cfg["market_value"]

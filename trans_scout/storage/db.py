@@ -291,12 +291,14 @@ def expire_stale(conn: sqlite3.Connection, source: str, days: int = 7) -> int:
     return cur.rowcount
 
 
-def needs_analysis(conn: sqlite3.Connection, version: str, limit: int = 50) -> list[sqlite3.Row]:
+def needs_analysis(conn: sqlite3.Connection, version: str | tuple[str, ...], limit: int = 50) -> list[sqlite3.Row]:
+    """Listings with a description not yet read by any current reader version."""
+    versions = (version,) if isinstance(version, str) else tuple(version)
+    marks = ",".join("?" * len(versions))
     return conn.execute(
         "SELECT * FROM listings WHERE active=1 AND description IS NOT NULL AND description != '' "
-        "AND (analysis_version IS NULL OR "
-        "(analysis_version != ? AND analysis_version != 'skipped')) "
-        "ORDER BY first_seen DESC LIMIT ?", (version, limit)).fetchall()
+        f"AND (analysis_version IS NULL OR analysis_version NOT IN ({marks}, 'skipped')) "
+        "ORDER BY first_seen DESC LIMIT ?", (*versions, limit)).fetchall()
 
 
 def set_model(conn: sqlite3.Connection, listing_id: int, model: str | None) -> None:

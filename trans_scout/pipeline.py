@@ -4,9 +4,10 @@ from __future__ import annotations
 import json
 import logging
 import sqlite3
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from typing import Any, Callable, Mapping
 
+from trans_scout import families as fam_mod
 from trans_scout.analysis import fitment as fit
 from trans_scout.analysis import reader
 from trans_scout.analysis.llm import LLMError
@@ -54,8 +55,20 @@ class MarketValues:
             # completely (so not just out of view): most likely sold.
             sold = (not r["active"] and 1 <= (r["days_seen"] or 0) <= mv["sold_window_days"]
                     and covered(r["year"], r["price"]))
-            self.rows.append({"group": comp_group(model), "year": r["year"], "mileage": r["mileage"],
+            fam = fam_mod.match(r["title"] or "", r["year"])
+            group = f"family:{fam.key}" if fam else comp_group(model)
+            self.rows.append({"group": group, "year": r["year"], "mileage": r["mileage"],
                               "price": r["price"], "sold": sold})
+
+    def family_value(self, fam: fam_mod.Family, title: str, year: int | None,
+                     mileage: int | None) -> tuple[int | None, int]:
+        """(value, comps) for an 'Other deals' family: its quick-sale table is the ceiling, adjusted for
+        mileage; live comps of the same family can only pull it down."""
+        value, n = estimate_fixed_value(self.rows, None, year, mileage, self.cfg, group=f"family:{fam.key}")
+        ref = fam_mod.reference_value(fam, title, year)
+        if ref is not None:
+            ref = round(ref * mileage_factor(mileage, self.cfg))
+        return blend_with_reference(value, n, ref, self.cfg), n
 
     def fixed_value(self, title: str, year: int | None, mileage: int | None, *, cab: str | None = None,
                     drive: str | None = None) -> tuple[int | None, int]:
@@ -102,11 +115,47 @@ def is_target(listing: Listing, fitment: Fitment | None, analysis: Analysis, val
     return miles is None or miles <= cfg["deal_filter"]["max_road_miles"]   # absolute cap
 
 
+def evaluate_family(conn: sqlite3.Connection, row: sqlite3.Row, listing: Listing, fam: fam_mod.Family,
+                    cfg: Mapping[str, Any], analyze: Callable[..., tuple[Analysis, bool]] | None,
+                    values: MarketValues | None) -> bool:
+    """'Other deals': read with the family's failure list, value against its quick-sale table, price with
+    parts-only repair cost. Same offer math, limits and approval as the GM leads."""
+    if analyze is not None:
+        analysis, is_parts = analyze(listing, cfg)
+    else:
+        analysis, is_parts = reader.analyze_family(listing, fam, cfg)       # LLMError propagates to run()
+    if analysis.family != fam.key:
+        analysis = replace(analysis, family=fam.key)
+    fitment = Fitment(fam.key, "none", "false")
+    db.save_analysis(conn, row["id"], analysis, reader.FAMILY_VERSION, asdict(fitment), is_parts=is_parts)
+    if is_parts:
+        db.save_valuation(conn, row["id"], None, None, is_target=False)
+        return False
+    miles = miles_for(row, cfg)
+    if miles is None:
+        miles = float(cfg["deal_filter"]["max_road_miles"])
+    valuation = None
+    if analysis.failures:
+        values = values or MarketValues(conn, cfg)
+        base, n = values.family_value(fam, listing.title, listing.year, listing.mileage)
+        if base:
+            fast_sale, n = fast_sale_value(base, n, analysis, cfg)
+            valuation = valuate(fast_sale, fitment, analysis, road_miles=miles, comps_used=n, cfg=cfg,
+                                repair=fam_mod.repair_parts(fam, analysis.failures))
+    target = bool(valuation and valuation.viable and analysis.failures and not analysis.already_fixed
+                  and miles <= cfg["deal_filter"]["max_road_miles"])
+    db.save_valuation(conn, row["id"], valuation, miles, is_target=target)
+    return target
+
+
 def evaluate(conn: sqlite3.Connection, row: sqlite3.Row, cfg: Mapping[str, Any],
              analyze: Callable[..., tuple[Analysis, bool]] | None = None,
              values: MarketValues | None = None) -> bool:
     """Analyze and value one stored listing. Returns True if it became a target lead."""
     listing = row_to_listing(row)
+    fam = fam_mod.match(listing.title, listing.year)
+    if fam is not None:
+        return evaluate_family(conn, row, listing, fam, cfg, analyze, values)
     model = listing.model or fit.normalize_model(listing.title)
     liters = fit.extract_liters(listing.engine) or fit.extract_liters(listing.description)
     fitment = fit.table().lookup(model, listing.year, liters)
@@ -146,7 +195,7 @@ def run(conn: sqlite3.Connection, cfg: Mapping[str, Any], limit: int = 50) -> di
     stats = {"analyzed": 0, "targets": 0, "errors": 0}
     llm_failures = 0
     values = MarketValues(conn, cfg)
-    for row in db.needs_analysis(conn, reader.VERSION, limit):
+    for row in db.needs_analysis(conn, (reader.VERSION, reader.FAMILY_VERSION), limit):
         try:
             stats["targets"] += evaluate(conn, row, cfg, values=values)
             stats["analyzed"] += 1
@@ -174,6 +223,7 @@ def stored_analysis(row: Any) -> Analysis:
     fields["afm_failure"] = Verdict(fields.get("afm_failure", "no"))
     fields["symptoms"] = tuple(fields.get("symptoms") or ())
     fields["visible_damage"] = tuple(fields.get("visible_damage") or ())
+    fields["failures"] = tuple(fields.get("failures") or ())
     return Analysis(**fields)
 
 
@@ -182,7 +232,8 @@ def revalue(conn: sqlite3.Connection, cfg: Mapping[str, Any]) -> int:
     values, leads = MarketValues(conn, cfg), 0
     rows = conn.execute("SELECT * FROM listings WHERE active=1 AND analysis_version NOT IN ('skipped') "
                         "AND (json_extract(analysis,'$.trans_failure') IN ('yes','maybe') "
-                        "OR json_extract(analysis,'$.afm_failure') IN ('yes','maybe'))").fetchall()
+                        "OR json_extract(analysis,'$.afm_failure') IN ('yes','maybe') "
+                        "OR json_array_length(json_extract(analysis,'$.failures')) > 0)").fetchall()
     for row in rows:
         stored = stored_analysis(row)
         leads += evaluate(conn, row, cfg, analyze=lambda listing, c, a=stored: (a, False), values=values)

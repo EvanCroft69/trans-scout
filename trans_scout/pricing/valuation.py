@@ -58,9 +58,14 @@ def valuate(
     road_miles: float,
     comps_used: int,
     cfg: Mapping[str, Any],
+    repair: int | None = None,
 ) -> Valuation:
+    """repair: parts cost for an 'Other deals' family (fitment-based GM repair cost when None)."""
     p = cfg["profit"]
-    repair = repair_cost(fitment, analysis, cfg)
+    if repair is None:
+        repair = repair_cost(fitment, analysis, cfg)
+    elif analysis.other_damage:
+        repair += cfg["repair"]["extra_damage"]
     transport = transport_cost(road_miles, cfg)
     selling = cfg["selling"]["cost"]
     costs = repair + transport + selling

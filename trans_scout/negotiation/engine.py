@@ -54,7 +54,8 @@ def _status_for_new(cfg: Mapping[str, Any], opener: bool = False) -> str:
 def _queue(conn: sqlite3.Connection, conv_id: int, kind: str, price: int | None, title: str, a: Mapping[str, Any],
            status: str, rng: random.Random | None = None) -> int:
     trans, afm = _failures(a)
-    text, variant = templates.render(kind, offer=price, title=title, trans=trans, afm=afm, rng=rng)
+    problem = templates.family_problem(a.get("failures") or ()) if a.get("family") else None
+    text, variant = templates.render(kind, offer=price, title=title, trans=trans, afm=afm, rng=rng, problem=problem)
     return convos.add_message(conn, conv_id, "out", kind, text, status=status, price=price, variant=variant)
 
 

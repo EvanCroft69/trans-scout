@@ -6,6 +6,7 @@ import re
 from datetime import datetime, timezone
 from typing import Any
 
+from trans_scout import families as fam_mod
 from trans_scout import photos
 from trans_scout.config import settings
 
@@ -55,6 +56,11 @@ def card(row: Any, convo: Any | None = None) -> dict[str, Any]:
     costs = (v.get("repair", 0) + v.get("transport", 0) + v.get("selling", 0)) if v else 0
     profit_at_ask = (v["fast_sale"] - costs - price) if v.get("fast_sale") and price is not None else None
     failures = [x for x, k in (("Transmission", "trans_failure"), ("AFM", "afm_failure")) if a.get(k) in ("yes", "maybe")]
+    fam = fam_mod.load().get(a.get("family"))
+    fam_failures = [ff for k in (a.get("failures") or []) if fam and (ff := fam.failure(k))]
+    if fam:
+        failures = [ff.label for ff in fam_failures]
+    trans_job = trans_type(f, a, fam_failures)
     keys = row.keys()
     viable = bool(v) and v.get("walk_away", 0) > 0 and v.get("target", 0) > 0
     label, tone = CONVO_LABEL.get(convo["status"], (convo["status"], "info")) if convo else (None, None)
@@ -83,7 +89,50 @@ def card(row: Any, convo: Any | None = None) -> dict[str, Any]:
         "over_budget": bool(v) and v.get("opening", 0) > cfg["capital"]["max_spend_per_vehicle"],
         "gen_off": bool(f) and f.get("platform") in GATED and f.get("platform") not in cfg["capital"]["generations"],
         "convo_id": convo["id"] if convo else None, "convo_label": label, "convo_tone": tone,
+        "family": fam.key if fam else None, "family_label": fam.label if fam else None,
+        "trans_job": trans_job,
     }
+
+
+TRANS_KEYS = {"trans", "dsg", "cvt"}
+
+
+def trans_type(f: dict[str, Any], a: dict[str, Any], fam_failures: list[Any]) -> str | None:
+    """The transmission job on this lead ("6L80E", "4L60E / 4L65E transmission", ...), None if it isn't one."""
+    for ff in fam_failures:
+        if ff.key in TRANS_KEYS:
+            return ff.label.replace(" transmission", "").replace("transmission (", "").rstrip(")")
+    if a.get("trans_failure") in ("yes", "maybe") and f.get("trans") not in (None, "none"):
+        t = f["trans"]
+        if t == "either":
+            return {4: "4L60E", 6: "6L80E"}.get(a.get("trans_speeds"), "4L60E or 6L80E")
+        return t
+    return None
+
+
+def family_sections(cards: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """One section per family, in config order: its leads plus what the bot assumes for it."""
+    out = []
+    for fam in fam_mod.load().families:
+        mine = sorted((c for c in cards if c["family"] == fam.key), key=sort_key)
+        values = sorted({v for bands in fam.values.values() for _, _, v in bands})
+        out.append({"key": fam.key, "label": fam.label, "cards": mine,
+                    "viable": sum(c["viable"] for c in mine),
+                    "years": f"{fam.years[0]}-{fam.years[1]}",
+                    "failures": [{"label": f.label, "parts": f.parts} for f in fam.failures],
+                    "sells": (values[0], values[-1]) if values else None})
+    return out
+
+
+def trans_sections(cards: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Every lead with a transmission job, grouped by transmission, best groups first."""
+    groups: dict[str, list[dict[str, Any]]] = {}
+    for c in cards:
+        if c["trans_job"]:
+            groups.setdefault(c["trans_job"], []).append(c)
+    out = [{"label": k, "cards": sorted(v, key=sort_key), "viable": sum(c["viable"] for c in v)}
+           for k, v in groups.items()]
+    return sorted(out, key=lambda g: (-g["viable"], -len(g["cards"]), g["label"]))
 
 
 def sort_key(c: dict[str, Any]) -> tuple:

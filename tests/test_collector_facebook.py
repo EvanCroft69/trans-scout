@@ -96,7 +96,9 @@ def test_search_plan_uses_make_pages_and_runs_in_full():
     assert all(s.sort == "creation_time_descend" for s in MARKET_SEARCHES)
     assert "/search?query=" in GENERAL_SEARCHES[0].url()
     plan = plan_searches()
-    assert len(plan) == len(DEAL_SEARCHES) + len(GENERAL_SEARCHES) + len(MARKET_SEARCHES)
+    from trans_scout.collectors.facebook import FAMILY_SEARCHES
+    assert len(plan) == len(DEAL_SEARCHES) + len(FAMILY_SEARCHES) + len(GENERAL_SEARCHES) + len(MARKET_SEARCHES)
+    assert FAMILY_SEARCHES and all(s.max_pages for s in FAMILY_SEARCHES)
     assert plan == plan_searches()          # full scan every time, no rotation
 
 
@@ -137,3 +139,13 @@ def test_cap_detection_and_follow_up_pages():
     assert next_page(band, chevy[:40] + other, list(range(200, 600, 10)) + [200] * 20) is None   # band covered
     assert next_page(band, chevy, list(range(5010, 6010, 10))) is None                          # reached the top
     assert next_page(MARKET_SEARCHES[0], chevy, prices) is None                                  # newest-first
+
+
+def test_family_vehicles_are_candidates_and_parts_are_not():
+    from trans_scout.collectors.facebook import is_candidate
+    from trans_scout.models import Listing, Source
+    card = lambda t, y: Listing(Source.FACEBOOK, "1", "u", t, 1500, year=y)  # noqa: E731
+    assert is_candidate(card("2012 Ford F-150 XLT", 2012))
+    assert is_candidate(card("2008 Subaru Outback", 2008))
+    assert not is_candidate(card("2012 Ford F-150 tailgate", 2012))
+    assert not is_candidate(card("2016 Honda Civic", 2016))

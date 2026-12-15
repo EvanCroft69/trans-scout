@@ -121,3 +121,47 @@ def analyze(listing: Listing, cfg: Mapping[str, Any], *, chat: ChatFn = chat_jso
     if listing.title_status and fields["title_status"] == "unknown":
         fields["title_status"] = listing.title_status
     return Analysis(**fields), is_parts
+
+
+FAMILY_VERSION = "family_v1+vision_v1"
+
+
+def parse_family(data: Mapping[str, Any], keys: tuple[str, ...]) -> dict[str, Any]:
+    """Validate the family reader's JSON (untrusted model output) into Analysis fields."""
+    raw = data.get("failures") if isinstance(data.get("failures"), Mapping) else {}
+    failed = tuple(k for k in keys if _verdict(raw.get(k, "no")) is not Verdict.NO)
+    title = str(data.get("title_status") or "unknown").lower()
+    return {
+        "is_parts": bool(data.get("is_parts")),
+        "failures": failed,
+        "confidence": max(0.0, min(1.0, _num(data.get("confidence")) or 0.0)),
+        "symptoms": tuple(str(s)[:120] for s in (data.get("symptoms") or [])[:8]),
+        "engine_damage": bool(data.get("engine_damage")),
+        "other_damage": bool(data.get("other_damage")),
+        "already_fixed": bool(data.get("already_fixed")),
+        "title_status": title if title in {"clean", "rebuilt", "salvage"} else "unknown",
+        "engine_liters": _num(data.get("engine_liters")),
+        "trim": (str(data["trim"])[:30] if data.get("trim") else None),
+        "summary": str(data.get("summary") or "")[:240],
+    }
+
+
+def analyze_family(listing: Listing, family: Any, cfg: Mapping[str, Any], *, chat: ChatFn = chat_json,
+                   fetch_photos: Callable[[tuple[str, ...]], list[bytes]] = _fetch_photos) -> tuple[Analysis, bool]:
+    """Like analyze(), with the family's own failure list. Vision runs only when a failure is described."""
+    failure_list = "\n".join(f'- "{f.key}": {f.label}. Clues: {f.clues}' for f in family.failures)
+    prompt = fill((PROMPTS / "family_v1.txt").read_text(),
+        family=family.label, failure_list=failure_list,
+        title=listing.title, price=listing.price, year=listing.year, mileage=listing.mileage,
+        engine=listing.engine or "", title_status=listing.title_status or "",
+        description=(listing.description or "")[:4000],
+    )
+    fields = parse_family(chat(prompt, model=cfg["llm"]["text_model"], cfg=cfg),
+                          tuple(f.key for f in family.failures))
+    is_parts = fields.pop("is_parts")
+    fields["family"] = family.key
+    if fields["failures"] and not is_parts and real_photos(listing.photos):
+        fields = grade_photos(listing, fields, cfg, chat=chat, fetch_photos=fetch_photos)
+    if listing.title_status and fields["title_status"] == "unknown":
+        fields["title_status"] = listing.title_status
+    return Analysis(**fields), is_parts

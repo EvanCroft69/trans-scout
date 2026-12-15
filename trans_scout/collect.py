@@ -19,6 +19,7 @@ from trans_scout import geo, market, photos, pipeline
 from trans_scout.analysis import fitment as fit
 from trans_scout.collectors.base import BotCheck, browser, first_page
 from trans_scout.collectors.facebook import is_candidate
+from trans_scout.families import match as match_family
 from trans_scout.models import Listing
 from trans_scout.pricing.market_value import comp_group
 from trans_scout.pricing.deal_filter import PROBLEM_WORDS, priority, score_card
@@ -88,11 +89,16 @@ def plan_reads(name: str, run_id: int, cards: list[Listing], cfg: Mapping[str, A
             lid = _store(conn, card)
             row = db.get_listing(conn, lid)
             miles = pipeline.miles_for(row, cfg)
-            value, comps = values.fixed_value(card.title, card.year, card.mileage)
+            fam = match_family(card.title, card.year)
+            if fam is not None:                                 # "Other deals": its own values and parts costs
+                value, comps = values.family_value(fam, card.title, card.year, card.mileage)
+                scope, cheapest = (True, ""), fam.cheapest_parts
+            else:
+                value, comps = values.fixed_value(card.title, card.year, card.mileage)
+                scope = fit.card_in_scope(card.title, card.year)
+                cheapest = fit.cheapest_repair(card.title, card.year, cfg["repair"])
             sc = score_card(title=card.title, price=card.price, road_miles=miles, fixed_value=value, cfg=cfg,
-                            year=card.year, reposts=reposts[key(card)],
-                            scope=fit.card_in_scope(card.title, card.year),
-                            cheapest_repair=fit.cheapest_repair(card.title, card.year, cfg["repair"]),
+                            year=card.year, reposts=reposts[key(card)], scope=scope, cheapest_repair=cheapest,
                             problem_title=bool(PROBLEM_WORDS.search(card.title)))
             if already_read:
                 decision, reason = "skip", "already read at this price"
@@ -101,7 +107,8 @@ def plan_reads(name: str, run_id: int, cards: list[Listing], cfg: Mapping[str, A
             bucket = reason.split(" (")[0]
             reasons[bucket] = reasons.get(bucket, 0) + 1
             cid = db.log_card(conn, run_id, lid, price=card.price, year=card.year,
-                              model=fit.normalize_model(card.title), fixed_value=value, comps=comps,
+                              model=fam.key if fam else fit.normalize_model(card.title), fixed_value=value,
+                              comps=comps,
                               ratio=sc.ratio, profit_at_ask=sc.profit_at_ask, road_miles=miles,
                               decision=decision, reason=reason)
             if decision == "open":

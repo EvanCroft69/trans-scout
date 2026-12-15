@@ -1,4 +1,5 @@
 {% extends "base.html" %}{% block body %}
+{% include "_sections.html" %}
 <div class="chips">
   {% set q = '&show=' ~ show if show != 'active' else '' %}
   <a class="chip {{ 'on' if not failure }}" href="/?{{ q }}">All</a>

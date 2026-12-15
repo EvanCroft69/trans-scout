@@ -69,6 +69,8 @@ class Analysis:
     visible_damage: tuple[str, ...] = ()
     drive: str | None = None          # 4WD | 2WD from photos
     cab: str | None = None            # regular | extended | crew from photos
+    family: str | None = None         # "Other deals" family key (config/families.yaml); None = GM section
+    failures: tuple[str, ...] = ()    # family failure keys the listing describes (yes or maybe)
 
 
 @dataclass(frozen=True)

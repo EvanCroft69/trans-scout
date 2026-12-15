@@ -19,6 +19,7 @@ from urllib.parse import quote
 from playwright.async_api import Page
 
 from trans_scout.analysis.fitment import normalize_model
+from trans_scout.families import load as load_families, match as match_family
 from trans_scout.collectors.base import BotCheck, pause
 from trans_scout.models import Listing, Source
 
@@ -26,6 +27,7 @@ log = logging.getLogger(__name__)
 BASE = "https://www.facebook.com"
 CITY = "saltlakecity"          # FB's area slug nearest Eagle Mountain
 RADIUS_KM = 644                # 400 mi
+FAMILY_MAX_PAGES = 3           # follow-up pages per "Other deals" band (the cheapest ~300 listings)
 
 @dataclass(frozen=True)
 class Search:
@@ -40,6 +42,7 @@ class Search:
     min_price: int = 200
     sort: str = "price_ascend"
     scrolls: int = 8                 # upper bound per page (~100 true results need ~4); stops earlier at their end
+    max_pages: int = 0               # follow-up pages allowed for a deal band (0 = MAX_PAGES_PER_BAND)
 
     def url(self) -> str:
         common = f"minPrice={self.min_price}&maxPrice={self.max_price}&radius={RADIUS_KM}&sortBy={self.sort}&exact=false"
@@ -74,6 +77,16 @@ DEAL_BANDS: dict[str, tuple[tuple[int, int, int], ...]] = {
 DEAL_SEARCHES = tuple(Search("deal", make, lo, hi, cap) for make, bands in DEAL_BANDS.items()
                       for lo, hi, cap in bands)
 
+# "Other deals" families (config/families.yaml): their own make/model pages, fewer follow-up pages each so the
+# scan stays inside the daily page budget. Their price bands count as fully covered for sold-comp tracking.
+_FAMILIES = load_families()
+for _s in _FAMILIES.searches:
+    MAKE_WORDS.setdefault(_s.slug, _s.words)
+    DEAL_BANDS.setdefault(_s.slug, ())
+    DEAL_BANDS[_s.slug] = DEAL_BANDS[_s.slug] + ((_s.min_year, _s.max_year, _s.max_price),)
+FAMILY_SEARCHES = tuple(Search("deal", s.slug, s.min_year, s.max_year, s.max_price, max_pages=FAMILY_MAX_PAGES)
+                        for s in _FAMILIES.searches)
+
 MARKET_SEARCHES = (
     Search("market", "chevrolet", 1999, 2021, 40000, sort="creation_time_descend", scrolls=10),
     Search("market", "gmc", 1999, 2021, 40000, sort="creation_time_descend", scrolls=10),
@@ -85,12 +98,12 @@ GENERAL_QUERIES = ("silverado needs transmission", "tahoe needs transmission", "
                    "suburban transmission", "yukon transmission", "silverado lifter tick", "tahoe lifter",
                    "chevy truck mechanic special", "silverado runs but", "tahoe slipping")
 GENERAL_SEARCHES = tuple(Search("general", q, max_price=12000, sort="creation_time_descend", scrolls=3)
-                         for q in GENERAL_QUERIES)
+                         for q in GENERAL_QUERIES + _FAMILIES.keywords)
 
 
 def plan_searches() -> list[Search]:
     """The full scan, every time: deals first (most time-sensitive), then keywords, then the market."""
-    return list(DEAL_SEARCHES) + list(GENERAL_SEARCHES) + list(MARKET_SEARCHES)
+    return list(DEAL_SEARCHES) + list(FAMILY_SEARCHES) + list(GENERAL_SEARCHES) + list(MARKET_SEARCHES)
 
 
 REAL_CAP = 90          # Facebook returns ~100 true results per search; this many means the search was cut short
@@ -194,7 +207,7 @@ YEAR_RANGE = re.compile(r"(?:19|20)\d\d\s*[-–]\s*(?:19|20)?\d\d")
 
 def is_candidate(card: Listing) -> bool:
     """Whole vehicles of a model we buy; parts ads and other makes are skipped before any detail view."""
-    if card.year is None or normalize_model(card.title) is None:
+    if card.year is None or (normalize_model(card.title) is None and match_family(card.title, card.year) is None):
         return False
     return not (PARTS_WORDS.search(card.title) or YEAR_RANGE.search(card.title))
 
@@ -342,11 +355,12 @@ class FacebookCollector:
             log.info("facebook: %s: %d cards, %d in scope", search.label, len(found), sum(map(is_candidate, found)))
             nxt = next_page(search, [c.title for c in found], [c.price for c in found])
             band = (search.target, search.min_year)
-            if nxt and pages.get(band, 1) < MAX_PAGES_PER_BAND:
+            limit = search.max_pages or MAX_PAGES_PER_BAND
+            if nxt and pages.get(band, 1) < limit:
                 pages[band] = pages.get(band, 1) + 1
                 queue.insert(0, nxt)               # finish this price band before moving on
             elif nxt:
-                log.warning("facebook: %s still cut off after %d pages", search.label, MAX_PAGES_PER_BAND)
+                log.warning("facebook: %s still cut off after %d pages", search.label, limit)
             if queue:
                 await pause(*self.search_pause)
         log.info("facebook: %d in-scope cards from %d searches", len(cards), i + 1)

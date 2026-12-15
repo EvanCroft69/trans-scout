@@ -10,7 +10,7 @@
     <div class="meta">{% if c.location %}{{ c.location }}{% endif %}{% if c.miles is not none %} · {{ c.miles }} mi away{% endif %}{% if c.mileage %} · {{ "{:,}".format(c.mileage) }} mi{% endif %}</div>
     <div class="badges">
       {% for f in c.failures %}<span class="b fail">{{ f }}{% if c.maybe %}?{% endif %}</span>{% endfor %}
-      {% if c.trans %}<span class="b">{{ c.trans }}</span>{% endif %}
+      {% if c.trans and not c.family %}<span class="b">{{ c.trans }}</span>{% endif %}
       {% if c.salvage %}<span class="b warn">Salvage</span>{% elif c.rebuilt %}<span class="b warn">Rebuilt title</span>{% endif %}
       {% if c.other_damage %}<span class="b warn">Damage</span>{% endif %}
       {% if c.over_budget %}<span class="b muted">Over budget</span>{% endif %}

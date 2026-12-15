@@ -1,0 +1,20 @@
+{% extends "base.html" %}{% block body %}
+{% include "_sections.html" %}
+<div class="chips">
+  {% for s in sections if s.cards %}<a class="chip" href="#{{ s.key }}">{{ s.label.split(' (')[0] }} · {{ s.cards|length }}</a>{% endfor %}
+</div>
+<p class="count">Fixable known failures on other makes. Same offer rules as the GM leads: parts-only repair cost, your
+minimum profit, first offers wait for your tap.</p>
+{% for s in sections %}
+<section class="fam{{ ' quiet' if not s.cards }}" id="{{ s.key }}">
+  <details {{ 'open' if s.cards }}>
+    <summary>
+      <div class="fam-h"><b>{{ s.label }}</b><span class="n {{ 'on' if s.viable }}">{{ s.cards|length }}</span></div>
+      <div class="fam-sub">{{ s.years }}{% if s.sells %} · sells fixed ~{{ s.sells[0]|money }}{% if s.sells[1] != s.sells[0] %}–{{ s.sells[1]|money }}{% endif %}{% endif %}</div>
+    </summary>
+    <div class="fam-fail">{% for f in s.failures %}<span class="b">{{ f.label }} · parts {{ f.parts|money }}</span>{% endfor %}</div>
+    {% for c in s.cards %}{% include "_card.html" %}{% else %}<p class="fam-none">No leads yet. Every scan checks for these.</p>{% endfor %}
+  </details>
+</section>
+{% endfor %}
+{% endblock %}

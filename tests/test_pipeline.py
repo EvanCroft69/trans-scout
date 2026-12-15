@@ -116,3 +116,22 @@ def test_reference_blend_limits_thin_or_polluted_comps():
     many = blend_with_reference(3500, 60, 5000, CFG)
     assert many == round(0.6 * 3500 + 0.4 * 5000)                            # comps capped at 60% weight
     assert blend_with_reference(7000, 10, None, CFG) == 7000                  # no reference: comps alone
+
+
+def test_family_vehicle_is_priced_on_its_parts_cost_and_reference(conn):
+    import json
+    from trans_scout import families as fm
+    row = add(conn, "f1", "2012 Ford F-150 XLT SuperCrew", 1500, 2012, engine=None)
+    a = Analysis(family="f150", failures=("trans",), grade="B", title_status="clean", confidence=0.9)
+    assert pipeline.evaluate(conn, row, CFG, analyze=fake(a))
+    stored = db.get_listing(conn, row["id"])
+    v, an = json.loads(stored["valuation"]), json.loads(stored["analysis"])
+    assert v["repair"] == fm.load().get("f150").failure("trans").parts        # parts only, no labor
+    assert v["fast_sale"] == fm.reference_value(fm.load().get("f150"), row["title"], 2012)   # 180k mi: no deduction
+    assert an["family"] == "f150" and stored["analysis_version"].startswith("family_v1")
+    assert v["walk_away"] == v["fast_sale"] - v["repair"] - v["transport"] - v["selling"] - v["min_profit"]
+
+
+def test_running_family_vehicle_is_not_a_lead(conn):
+    row = add(conn, "f2", "2012 Ford F-150 XLT", 9000, 2012, engine=None)
+    assert not pipeline.evaluate(conn, row, CFG, analyze=fake(Analysis(family="f150")))
