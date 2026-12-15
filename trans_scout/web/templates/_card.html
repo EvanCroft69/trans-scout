@@ -19,6 +19,7 @@
       {% if c.gen_off %}<span class="b muted">Generation off</span>{% endif %}
     </div>
     <div class="sum">{{ c.summary }}</div>
+    {% if c.v %}<div class="mkt">{% if c.thin %}Estimate only: {{ c.comps }} similar listings so far, value cut 15% to be safe{% else %}Sells for ~{{ c.v.fast_sale|money }} fixed, from {{ c.comps }} similar listings{% endif %}</div>{% endif %}
     {% if c.viable %}
     <div class="money">
       <div><b>{{ c.v.opening|money }}</b><span>first offer</span></div>

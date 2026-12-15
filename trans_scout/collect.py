@@ -10,6 +10,7 @@ import json
 import logging
 import re
 import subprocess
+from datetime import datetime, timezone
 from collections import Counter
 from dataclasses import asdict
 from pathlib import Path
@@ -156,6 +157,20 @@ def plan_searches_done(conn, run_id: int) -> list:
     return conn.execute("SELECT id FROM search_log WHERE run_id=?", (run_id,)).fetchall()
 
 
+def _first_scan_today(name: str, run_id: int) -> bool:
+    """True when no earlier scan today ran the family market sample (it runs once a day)."""
+    from trans_scout.collectors.facebook import FAMILY_MARKET_SEARCHES
+    slugs = sorted({s.target for s in FAMILY_MARKET_SEARCHES})
+    midnight = datetime.now().astimezone().replace(hour=0, minute=0, second=0, microsecond=0)
+    since = midnight.astimezone(timezone.utc).isoformat(timespec="seconds")
+    with db.session() as conn:
+        n = conn.execute("SELECT count(*) FROM scan_runs r WHERE site=? AND id != ? AND started_at >= ? AND EXISTS "
+                         "(SELECT 1 FROM search_log s WHERE s.run_id=r.id AND s.kind='market' "
+                         f"AND s.target IN ({','.join('?' * len(slugs))}))",
+                         (name, run_id, since, *slugs)).fetchone()[0]
+    return n == 0
+
+
 def _notify(cfg: Mapping[str, Any]) -> int:
     from trans_scout.scheduler import notify_new_leads
     return notify_new_leads(cfg)
@@ -185,7 +200,8 @@ async def run_collector(name: str, cfg: Mapping[str, Any], *, read: bool = True,
     try:
         async with browser(name) as ctx:
             page = await first_page(ctx)
-            cards = await collector.search(page, on_search, budget=page_budget)
+            cards = await collector.search(page, on_search, budget=page_budget,
+                                           daily_market=await asyncio.to_thread(_first_scan_today, name, run_id))
             max_reads = None
             if page_budget is not None:
                 max_reads = max(0, page_budget - len(plan_searches_done(log_conn, run_id)))

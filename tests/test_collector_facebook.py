@@ -149,3 +149,9 @@ def test_family_vehicles_are_candidates_and_parts_are_not():
     assert is_candidate(card("2008 Subaru Outback", 2008))
     assert not is_candidate(card("2012 Ford F-150 tailgate", 2012))
     assert not is_candidate(card("2016 Honda Civic", 2016))
+
+
+def test_family_market_sample_runs_once_a_day():
+    from trans_scout.collectors.facebook import FAMILY_MARKET_SEARCHES, plan_searches
+    assert FAMILY_MARKET_SEARCHES and all(s.kind == "market" and s.max_price == 40000 for s in FAMILY_MARKET_SEARCHES)
+    assert len(plan_searches(True)) == len(plan_searches()) + len(FAMILY_MARKET_SEARCHES)

@@ -471,7 +471,8 @@ def market_comp_rows(conn: sqlite3.Connection, source: str | None = None, days: 
          "AND datetime(last_seen) > datetime('now', ?) "
          "AND lower(title) NOT LIKE '%diesel%' AND lower(title) NOT LIKE '%duramax%' "
          "AND coalesce(json_extract(analysis, '$.trans_failure'), 'no') NOT IN ('yes', 'maybe') "
-         "AND coalesce(json_extract(analysis, '$.afm_failure'), 'no') NOT IN ('yes', 'maybe')")
+         "AND coalesce(json_extract(analysis, '$.afm_failure'), 'no') NOT IN ('yes', 'maybe') "
+         "AND coalesce(json_array_length(json_extract(analysis, '$.failures')), 0) = 0")
     args: list[Any] = [f"-{days} days"]
     if conn.execute("SELECT 1 FROM search_log WHERE kind='market' LIMIT 1").fetchone():
         q += (" AND (source != 'facebook' OR source_id IN (SELECT h.source_id FROM search_hits h "

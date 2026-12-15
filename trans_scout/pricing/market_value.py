@@ -41,35 +41,6 @@ TWO_WD = re.compile(r"\b(2wd|2 wd|rwd|2x4|4x2|two wheel)\b", re.I)
 TRUCKS = ("half-ton truck", "hd truck")
 
 
-def reference_value(group: str | None, year: int | None, cfg: Mapping[str, Any]) -> int | None:
-    """Researched fast-sale value of a repaired, typical-mileage (~200k) vehicle in this group and year."""
-    for lo, hi, value in cfg["valuation"]["reference"].get(group or "", []):
-        if year and lo <= year <= hi:
-            return value
-    return None
-
-
-def blend_with_reference(value: int | None, comps: int, reference: int | None,
-                         cfg: Mapping[str, Any]) -> int | None:
-    """The researched quick-sale reference is a ceiling: Facebook asking prices above it are optimism, not sales,
-    so they never raise the value. Cheaper comps pull it down, weighted by how many there are."""
-    if reference is None:
-        return value
-    if value is None or value >= reference:
-        return reference
-    v = cfg["valuation"]
-    w = min(v["reference_max_comp_weight"], comps / v["reference_full_comps"])
-    return round(w * value + (1 - w) * reference)
-
-
-def mileage_factor(mileage: int | None, cfg: Mapping[str, Any]) -> float:
-    """References assume ~200k miles. Every 10k over that takes mileage_per_10k off, down to mileage_floor."""
-    v = cfg["valuation"]
-    if not mileage or mileage <= v["mileage_start"]:
-        return 1.0
-    return max(v["mileage_floor"], 1 - v["mileage_per_10k"] * (mileage - v["mileage_start"]) / 10000)
-
-
 def trim_factor(title: str, model: str | None, cab: str | None, drive: str | None,
                 cfg: Mapping[str, Any]) -> tuple[float, list[str]]:
     """Comps mix every trim, cab and drive, so the comp value is a typical (mid-trim, crew/extended, 4x4)
@@ -108,8 +79,9 @@ def _similar(rows: Iterable[Mapping[str, Any]], group: str, year: int, mileage: 
 
 def _band(rows: list[Mapping[str, Any]], group: str, year: int, mileage: int | None,
           mv: Mapping[str, Any], need: int) -> list[int]:
-    for year_band, mileage_band in ((2, mv["mileage_band"]), (2, None), (4, None)):
-        prices = _similar(rows, group, year, mileage if mileage_band else None, year_band, mileage_band or 0)
+    """Similar listings: the tightest year/mileage window that has `need` of them (mileage ignored if unknown)."""
+    for years, miles in mv.get("windows", [[2, mv["mileage_band"]]]):
+        prices = _similar(rows, group, year, mileage, years, miles)
         if len(prices) >= need:
             return prices
     return []
@@ -118,13 +90,12 @@ def _band(rows: list[Mapping[str, Any]], group: str, year: int, mileage: int | N
 def estimate_fixed_value(rows: list[Mapping[str, Any]], model: str | None, year: int | None,
                          mileage: int | None, cfg: Mapping[str, Any],
                          group: str | None = None) -> tuple[int | None, int]:
-    """(realistic fast-sale price of this vehicle once repaired, number of comps used).
+    """(quick-sale price of this vehicle once repaired, from the real market; number of comps used).
 
-    Two signals, blended:
-    - Asking prices: the configured low percentile of similar running listings (under 40% of the group median
-      dropped as broken/parts), times asking_to_sale because vehicles sell under asking.
-    - Sold prices: listings that disappeared within sold_window_days of first being seen were most likely
-      sold; their last asking price is close to a real fast-sale price. Weighted in as they accumulate.
+    - Asking prices: the sell_percentile of similar RUNNING listings (same group, close in year and miles;
+      under outlier_floor x median dropped as broken/parts), times asking_to_sale. Needs min_comps.
+    - Sold prices: listings gone within sold_window_days were most likely sold; weighted in as they build up.
+    None when the market is too thin to say.
     """
     group = group or comp_group(model)
     if group is None or year is None:
@@ -147,3 +118,33 @@ def estimate_fixed_value(rows: list[Mapping[str, Any]], model: str | None, year:
         value = sold_value if value is None else w * sold_value + (1 - w) * value
         n += len(sold)
     return (round(value), n) if value is not None else (None, 0)
+
+
+def reference_value(group: str | None, year: int | None, cfg: Mapping[str, Any]) -> int | None:
+    bands = cfg["valuation"]["reference"].get(group or "", [])
+    return next((int(v) for lo, hi, v in bands if year and lo <= year <= hi), None)
+
+
+def blend_with_reference(value: int | None, comps: int, reference: int | None,
+                         cfg: Mapping[str, Any]) -> int | None:
+    """Market first, safely: with enough real comps the value is the market's, capped at the researched
+    reference. Without them, the reference minus thin_haircut (and the lead is flagged thin, see is_thin)."""
+    mv = cfg["market_value"]
+    if value is not None and comps >= mv["min_comps"]:
+        return min(value, reference) if reference is not None else value
+    if reference is None:
+        return None
+    thin = round(reference * mv["thin_haircut"])
+    return min(thin, value) if value is not None else thin
+
+
+def is_thin(comps: int, cfg: Mapping[str, Any]) -> bool:
+    return comps < cfg["market_value"]["min_comps"]
+
+
+def mileage_factor(mileage: int | None, cfg: Mapping[str, Any]) -> float:
+    """References assume ~200k miles. Every 10k over that takes mileage_per_10k off, down to mileage_floor."""
+    v = cfg["valuation"]
+    if not mileage or mileage <= v["mileage_start"]:
+        return 1.0
+    return max(v["mileage_floor"], 1 - v["mileage_per_10k"] * (mileage - v["mileage_start"]) / 10000)

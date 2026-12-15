@@ -62,17 +62,19 @@ def test_parts_listing_not_target(conn):
 
 
 def test_comps_drive_fast_sale(conn):
-    for i, p in enumerate([9000, 9500, 10000, 11000]):
+    import json
+    from trans_scout.pricing.comps import percentile
+    from trans_scout.pricing.market_value import reference_value
+    prices = [5000, 5300, 5600, 5900, 6200, 6500, 6800, 7100]               # 8 running comps, under the reference
+    for i, p in enumerate(prices):
         r = add(conn, f"c{i}", "2012 Chevrolet Silverado 1500 LT", p, 2012, seller_type="private")
         pipeline.evaluate(conn, r, CFG, analyze=fake(Analysis()))
-    row = add(conn, "t", "2012 Chevrolet Silverado 1500 LT", 2500, 2012)
+    row = add(conn, "t", "2012 Chevrolet Silverado 1500 LT", 1500, 2012)
     pipeline.evaluate(conn, row, CFG, analyze=fake(Analysis(trans_failure=Verdict.YES, grade="B", title_status="clean")))
-    import json
     v = json.loads(db.get_listing(conn, row["id"])["valuation"])
-    # Comps (p25 of 9000..11000 x 0.90 = ~$8,400) sit above the researched quick-sale reference, which is a
-    # ceiling, so the value is the reference.
-    from trans_scout.pricing.market_value import reference_value
-    assert v["comps_used"] == 4 and v["fast_sale"] == reference_value("half-ton truck", 2012, CFG)
+    market = round(percentile(prices, 20) * CFG["market_value"]["asking_to_sale"])
+    assert market < reference_value("half-ton truck", 2012, CFG)
+    assert v["comps_used"] == 8 and v["fast_sale"] == market                 # the real market sets it
 
 
 def test_fast_sale_grade_relative_to_b():
@@ -109,15 +111,6 @@ def test_only_fully_covered_listings_count_as_sold():
     assert not pipeline.covered(None, 3000)
 
 
-def test_reference_blend_limits_thin_or_polluted_comps():
-    from trans_scout.pricing.market_value import blend_with_reference
-    assert blend_with_reference(None, 0, 5000, CFG) == 5000                  # no comps: the researched value
-    assert blend_with_reference(13000, 4, 8000, CFG) < 9000                  # 4 comps barely move it
-    many = blend_with_reference(3500, 60, 5000, CFG)
-    assert many == round(0.6 * 3500 + 0.4 * 5000)                            # comps capped at 60% weight
-    assert blend_with_reference(7000, 10, None, CFG) == 7000                  # no reference: comps alone
-
-
 def test_family_vehicle_is_priced_on_its_parts_cost_and_reference(conn):
     import json
     from trans_scout import families as fm
@@ -127,7 +120,8 @@ def test_family_vehicle_is_priced_on_its_parts_cost_and_reference(conn):
     stored = db.get_listing(conn, row["id"])
     v, an = json.loads(stored["valuation"]), json.loads(stored["analysis"])
     assert v["repair"] == fm.load().get("f150").failure("trans").parts        # parts only, no labor
-    assert v["fast_sale"] == fm.reference_value(fm.load().get("f150"), row["title"], 2012)   # 180k mi: no deduction
+    ref = fm.reference_value(fm.load().get("f150"), row["title"], 2012)       # no F-150 comps yet: thin data
+    assert v["fast_sale"] == round(ref * CFG["market_value"]["thin_haircut"]) and v["comps_used"] == 0
     assert an["family"] == "f150" and stored["analysis_version"].startswith("family_v1")
     assert v["walk_away"] == v["fast_sale"] - v["repair"] - v["transport"] - v["selling"] - v["min_profit"]
 

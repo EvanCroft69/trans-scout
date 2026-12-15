@@ -32,15 +32,18 @@ opening_pct_of_target = 0.70
 opening_floor = 500
 
 [market_value]              # realistic resale from live asking prices (pricing/market_value.py)
-sell_percentile = 25        # undercut ~75% of similar trucks so it sells within weeks
+# User (2026-12-14): "much safer, but use real market data, for everything".
+sell_percentile = 20        # priced under ~80% of similar running vehicles, so it sells within weeks
 outlier_floor = 0.40        # asking prices under 40% of the group median are treated as broken/parts
-min_comps = 4
-mileage_band = 40000
+min_comps = 8               # comparable running listings needed before the market sets the value
+windows = [[1, 30000], [2, 50000]]   # [years +/-, miles +/-], tried in order until min_comps are found
+thin_haircut = 0.85         # too few comps: researched reference x this (and the lead can't be a Top deal)
+mileage_band = 40000        # (sold-comp matching)
 days = 60                   # only listings seen in the last 60 days count
-asking_to_sale = 0.90       # vehicles sell ~10% under asking; applied to asking-price comps
+asking_to_sale = 0.85       # private quick sales close ~15% under asking
 sold_window_days = 21       # a listing gone within this many days of first being seen = probably sold
 min_sold_comps = 5          # sold comps needed before they count
-sold_to_sale = 0.97         # last asking price of a sold listing -> what it actually went for
+sold_to_sale = 0.95         # last asking price of a sold listing -> what it actually went for
 sold_full_weight = 15       # with this many sold comps, sold prices replace asking prices entirely
 
 [deal_filter]               # which listings are worth opening (collectors pick from search cards)

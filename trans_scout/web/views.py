@@ -105,6 +105,8 @@ def card(row: Any, convo: Any | None = None) -> dict[str, Any]:
         "trans_job": trans_job, "engine_job": engine_job, "confirmed": confirmed, "why_not": why_not,
         "group": fam.label.split(" (")[0] if fam else GM_GROUP,
         "profit_at_target": (v["fast_sale"] - costs - v["target"]) if viable else None,
+        "comps": v.get("comps_used", 0) if v else 0,
+        "thin": bool(v) and v.get("comps_used", 0) < cfg["market_value"]["min_comps"],
     }
 
 
@@ -123,7 +125,8 @@ def engine_type(a: dict[str, Any], fam_failures: list[Any]) -> str | None:
 
 
 def featured(c: dict[str, Any], min_profit: int) -> bool:
-    return c["confirmed"] and c["viable"] and (c["profit_at_target"] or 0) >= min_profit
+    """Top deals: confirmed, backed by real market data (not a thin-data estimate), and $min_profit+ at target."""
+    return (c["confirmed"] and c["viable"] and not c["thin"] and (c["profit_at_target"] or 0) >= min_profit)
 
 
 def grouped(cards: list[dict[str, Any]], key: str) -> list[dict[str, Any]]:

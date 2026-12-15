@@ -86,6 +86,11 @@ for _s in _FAMILIES.searches:
     DEAL_BANDS[_s.slug] = DEAL_BANDS[_s.slug] + ((_s.min_year, _s.max_year, _s.max_price),)
 FAMILY_SEARCHES = tuple(Search("deal", s.slug, s.min_year, s.max_year, s.max_price, max_pages=FAMILY_MAX_PAGES)
                         for s in _FAMILIES.searches)
+# Once a day: every family page newest first at all prices, so their resale values come from real running
+# vehicles (the cheapest-first pages above are mostly broken ones and would bias values low).
+FAMILY_MARKET_SEARCHES = tuple(dict.fromkeys(
+    Search("market", s.slug, s.min_year, s.max_year, 40000, sort="creation_time_descend", scrolls=8)
+    for s in _FAMILIES.searches))
 
 MARKET_SEARCHES = (
     Search("market", "chevrolet", 1999, 2021, 40000, sort="creation_time_descend", scrolls=10),
@@ -101,9 +106,11 @@ GENERAL_SEARCHES = tuple(Search("general", q, max_price=12000, sort="creation_ti
                          for q in GENERAL_QUERIES + _FAMILIES.keywords)
 
 
-def plan_searches() -> list[Search]:
-    """The full scan, every time: deals first (most time-sensitive), then keywords, then the market."""
-    return list(DEAL_SEARCHES) + list(FAMILY_SEARCHES) + list(GENERAL_SEARCHES) + list(MARKET_SEARCHES)
+def plan_searches(daily_market: bool = False) -> list[Search]:
+    """The full scan, every time: deals first (most time-sensitive), then keywords, then the market. The first
+    scan of the day also samples every family's market."""
+    extra = list(FAMILY_MARKET_SEARCHES) if daily_market else []
+    return list(DEAL_SEARCHES) + list(FAMILY_SEARCHES) + list(GENERAL_SEARCHES) + list(MARKET_SEARCHES) + extra
 
 
 REAL_CAP = 90          # Facebook returns ~100 true results per search; this many means the search was cut short
@@ -320,10 +327,10 @@ class FacebookCollector:
         self.scrolls_left = scroll_budget          # per scan: bounds how hard a scan pages through results
 
     async def search(self, page: Page, on_search: Callable[[Search, list[Listing], float, str | None], None]
-                     | None = None, budget: int | None = None) -> list[Listing]:
+                     | None = None, budget: int | None = None, daily_market: bool = False) -> list[Listing]:
         """Phase 1: the full scan, up to `budget` page loads. on_search(search, cards, seconds, error) records
         each search. Several empty searches in a row = Facebook quietly throttling: stop (BotCheck)."""
-        searches = plan_searches()
+        searches = plan_searches(daily_market)
         if budget is not None and budget < len(searches):
             log.warning("facebook: page budget %d < %d searches; deal searches run first", budget, len(searches))
             searches = searches[:max(budget, 0)]
