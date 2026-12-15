@@ -320,3 +320,21 @@ Tuning knobs: `[market_value]` and `[deal_filter]` in settings.toml.
   factors in [valuation.trim].
 - The user's own offers went to 2007-2014 Tahoe/Yukon/Yukon XL/Suburban (top trims). Those are "preferred" and read
   right after titles that name a problem; problem titles are opened at any asking price; 20 reads per scan.
+
+## Other deals (2026-12-14)
+User asked for "vehicles with similar criteria and vibe", high yield and quick turnaround in Utah, plus a focus on
+transmission rebuilds. Built as families in `config/families.yaml` (16 families: Ram Hemi, Grand Cherokee/Durango,
+Wrangler, F-150, Expedition, Explorer, VW 2.0T, Subaru 2.5, Honda V6, GM Lambda, Equinox, minivans, Theta II,
+GM 4L60E small trucks/SUVs, older Ram, Ford 6F).
+- Price function per user: quick-sale value once fixed (a ceiling; mileage-adjusted; comps only pull it down),
+  **parts-only repair cost (no labor)**, then the same min profit / walk-away / target / opening math as GM.
+  GM repair costs stay the user's own numbers ($1,500 6L80E/6L90E, $600 4L60E, $1,000 AFM).
+- Facebook: model pages that filter (ford-f150, ford-explorer, volkswagen-*, subaru-outback, honda-odyssey,
+  jeep-grand-cherokee) and make pages (subaru, ram, dodge, jeep, honda, volkswagen, ford). Pages that DON'T
+  filter (fall back to everything): ram-1500, ford-expedition, honda-pilot, chevrolet-traverse, dodge-durango,
+  chrysler, buick. Family bands get 3 follow-up pages each. Chevrolet/GMC pages already cover Traverse,
+  Equinox, Trailblazer etc. at no extra cost.
+- App: Leads tab split into GM trucks / Other makes (one collapsible section per family) / Transmissions (every
+  transmission job, GM and other, grouped by unit).
+- Daily Facebook page budget raised 330 -> 450 (a full scan is ~100-130 page loads).
+- Not yet: Copart for families; KSL still parked.
