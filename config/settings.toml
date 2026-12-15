@@ -160,6 +160,7 @@ search_pause = [12, 30]     # seconds between searches
 read_pause = [25, 60]       # seconds between opening listings
 empty_streak = 3            # this many searches in a row with 0 results = quiet throttling -> stop + back off
 max_scrolls_per_scan = 650  # result-page scrolls per scan, across all searches (each search also stops at its end)
+max_scrolls_per_sweep = 1400 # the first scan of the day pages every band to its top price (~2 hours, slow pauses)
 backoff_hours = [6, 24, 72] # 1st, 2nd, 3rd+ block within 7 days
 
 [messaging]

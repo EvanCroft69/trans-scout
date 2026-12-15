@@ -97,7 +97,8 @@ def test_search_plan_uses_make_pages_and_runs_in_full():
     assert "/search?query=" in GENERAL_SEARCHES[0].url()
     plan = plan_searches()
     from trans_scout.collectors.facebook import FAMILY_SEARCHES
-    assert len(plan) == len(DEAL_SEARCHES) + len(FAMILY_SEARCHES) + len(GENERAL_SEARCHES) + len(MARKET_SEARCHES)
+    sweep = plan_searches(True)
+    assert set(DEAL_SEARCHES) | set(FAMILY_SEARCHES) | set(GENERAL_SEARCHES) | set(MARKET_SEARCHES) <= set(sweep)
     assert FAMILY_SEARCHES and all(s.max_pages for s in FAMILY_SEARCHES)
     assert plan == plan_searches()          # full scan every time, no rotation
 
@@ -107,7 +108,9 @@ def test_padding_detected_when_other_makes_take_over():
     chevy = ("chevrolet", "chevy")
     real = ["2010 Chevrolet tahoe"] * 30 + ["2009 Chevy 1500"] * 10
     assert not padded(real, chevy)
-    tail = ["2008 Ford f-150"] * 32 + ["2011 Chevrolet cruze"] * 8           # 20% chevy in the last 40
+    mixed = ["2008 Ford f-150"] * 32 + ["2011 Chevrolet cruze"] * 8          # 20%: normal mixing, keep going
+    assert not padded(real + mixed, chevy)
+    tail = ["2008 Ford f-150"] * 37 + ["2011 Chevrolet cruze"] * 3           # under 10%: past the make's results
     assert padded(real + tail, chevy)
     assert not padded(["2008 Ford f-150"] * 10, chevy)                       # too few cards to judge
     assert not padded(["2008 Ford f-150"] * 60, ())                          # keyword searches never pad-stop
@@ -121,26 +124,47 @@ def test_facebook_short_titles_are_gm_trucks():
 
 
 def test_cap_detection_and_follow_up_pages():
-    from trans_scout.collectors.facebook import DEAL_SEARCHES, MARKET_SEARCHES, next_page, true_count
+    from statistics import median
+    from trans_scout.collectors.facebook import DEAL_SEARCHES, next_page, true_count
     band = DEAL_SEARCHES[1]                                   # chevrolet 2007-2014 <= $6,000
     chevy = ["2010 Chevrolet tahoe"] * 100
     other = ["2009 Ford f-150", "2011 Honda civic", "2008 Toyota tacoma", "2012 Dodge ram"] * 5
     prices = list(range(200, 1700, 15))                       # 100 true results up to $1,685 ...
-    assert true_count(chevy + other, prices + [200] * 20, band.make_words, 200) == 100   # ... then other makes
+    assert true_count(chevy + other, prices + [200] * 20, band.make_words, 200) == 100   # ... then filler at the floor
     nxt = next_page(band, chevy + other, prices + [200] * 20)
-    assert nxt.min_price == 1685 and nxt.max_price == band.max_price and nxt.min_year == band.min_year
-    # a follow-up page: Facebook's filler starts over at the page's own minimum price, still Chevys mixed in
-    page2 = list(range(1685, 2700, 10))[:100] + [1685] * 20
-    assert true_count(chevy + ["2010 Chevrolet malibu"] * 20, page2, band.make_words, 1685) == 100
-    # a pinned card at the top doesn't end the results or set the next price
+    assert nxt.min_price == int(median(prices[-10:])) and nxt.max_price == band.max_price
+    # a pinned card at the top doesn't end the results
     pinned = [9000] + list(range(200, 1690, 15))
     assert true_count(["2018 Chevrolet silverado"] + chevy, pinned, band.make_words, 200) == 101
-    assert next_page(band, ["x Chevrolet"] * 101, pinned).min_price == pinned[-1]
     assert next_page(band, chevy[:40] + other, list(range(200, 600, 10)) + [200] * 20) is None   # band covered
     assert next_page(band, chevy, list(range(5010, 6010, 10))) is None                          # reached the top
-    assert next_page(MARKET_SEARCHES[0], chevy, prices) is None                                  # newest-first
 
 
+def test_make_pages_mix_in_other_makes_without_ending():
+    """Live page (2026-12-14): Facebook's Chevrolet page from $1,500 is ~50-75% Chevrolets the whole way and
+    loads 84 cards up to ~$2,200. The old check stopped at 55 and never asked for the $2,200+ page."""
+    import json, re
+    from pathlib import Path
+    from trans_scout.collectors.facebook import DEAL_SEARCHES, next_page, true_count
+    from dataclasses import replace
+    seq = json.loads((Path(__file__).parent / "fixtures/facebook/seq_chevy_2007_1500up.json").read_text())
+    prices = [int(m.group(1).replace(",", "")) if (m := re.search(r"\$([\d,]+)", t)) else None for t in seq]
+    titles = [t.split(" | ")[1] if " | " in t else t for t in seq]
+    band = replace(DEAL_SEARCHES[1], min_price=1500)
+    assert true_count(titles, prices, band.make_words, 1500) == len(seq)          # no false end
+    nxt = next_page(band, titles, prices)
+    assert nxt is not None and 2000 <= nxt.min_price <= 2300                      # carries on from ~$2,100
+
+
+def test_daily_sweep_then_fresh_scans():
+    from trans_scout.collectors.facebook import (DEAL_SEARCHES, FAMILY_SEARCHES, FRESH_SEARCHES, GENERAL_SEARCHES,
+                                                 plan_searches)
+    sweep, fresh = plan_searches(True), plan_searches(False)
+    assert set(DEAL_SEARCHES) <= set(sweep) and set(FAMILY_SEARCHES) <= set(sweep)
+    assert all(s.sort == "creation_time_descend" and s.kind == "deal" for s in FRESH_SEARCHES)
+    assert len(FRESH_SEARCHES) == len(DEAL_SEARCHES) + len(FAMILY_SEARCHES)
+    assert set(FRESH_SEARCHES) <= set(fresh) and set(GENERAL_SEARCHES) <= set(fresh)
+    assert not set(DEAL_SEARCHES) & set(fresh)                # cheapest-first sweep once a day
 def test_family_vehicles_are_candidates_and_parts_are_not():
     from trans_scout.collectors.facebook import is_candidate
     from trans_scout.models import Listing, Source
@@ -154,4 +178,5 @@ def test_family_vehicles_are_candidates_and_parts_are_not():
 def test_family_market_sample_runs_once_a_day():
     from trans_scout.collectors.facebook import FAMILY_MARKET_SEARCHES, plan_searches
     assert FAMILY_MARKET_SEARCHES and all(s.kind == "market" and s.max_price == 40000 for s in FAMILY_MARKET_SEARCHES)
-    assert len(plan_searches(True)) == len(plan_searches()) + len(FAMILY_MARKET_SEARCHES)
+    assert set(FAMILY_MARKET_SEARCHES) <= set(plan_searches(True))
+    assert not set(FAMILY_MARKET_SEARCHES) & set(plan_searches(False))

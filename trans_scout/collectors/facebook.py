@@ -14,6 +14,7 @@ from dataclasses import dataclass, replace
 from typing import Callable
 import logging
 import re
+from statistics import median
 from urllib.parse import quote
 
 from playwright.async_api import Page
@@ -27,7 +28,7 @@ log = logging.getLogger(__name__)
 BASE = "https://www.facebook.com"
 CITY = "saltlakecity"          # FB's area slug nearest Eagle Mountain
 RADIUS_KM = 644                # 400 mi
-FAMILY_MAX_PAGES = 3           # follow-up pages per "Other deals" band (the cheapest ~300 listings)
+FAMILY_MAX_PAGES = 12          # follow-up pages per "Other deals" band
 
 @dataclass(frozen=True)
 class Search:
@@ -106,48 +107,60 @@ GENERAL_SEARCHES = tuple(Search("general", q, max_price=12000, sort="creation_ti
                          for q in GENERAL_QUERIES + _FAMILIES.keywords)
 
 
-def plan_searches(daily_market: bool = False) -> list[Search]:
-    """The full scan, every time: deals first (most time-sensitive), then keywords, then the market. The first
-    scan of the day also samples every family's market."""
-    extra = list(FAMILY_MARKET_SEARCHES) if daily_market else []
-    return list(DEAL_SEARCHES) + list(FAMILY_SEARCHES) + list(GENERAL_SEARCHES) + list(MARKET_SEARCHES) + extra
+# Later scans of the day: every deal band newest first, one page. A full cheapest-first sweep runs once a day;
+# in between, anything new in the band shows up at the top of its newest-first page.
+FRESH_SEARCHES = tuple(replace(s, sort="creation_time_descend", scrolls=4, max_pages=1)
+                       for s in DEAL_SEARCHES + FAMILY_SEARCHES)
 
 
-REAL_CAP = 90          # Facebook returns ~100 true results per search; this many means the search was cut short
-MAX_PAGES_PER_BAND = 12
+def plan_searches(sweep: bool = False) -> list[Search]:
+    """sweep (first scan of the day): every deal band cheapest first, paged to its top price, then keywords and
+    the market samples. Otherwise: every band newest first plus the keywords."""
+    if sweep:
+        return (list(DEAL_SEARCHES) + list(FAMILY_SEARCHES) + list(GENERAL_SEARCHES) + list(MARKET_SEARCHES)
+                + list(FAMILY_MARKET_SEARCHES))
+    return list(FRESH_SEARCHES) + list(GENERAL_SEARCHES)
+
+
+REAL_CAP = 60          # Facebook loads ~85-100 cards per search; a page this full means the band continues past it
+MAX_PAGES_PER_BAND = 20
 
 
 def true_count(titles: list[str], prices: list[int | None], make_words: tuple[str, ...], floor: int) -> int:
-    """How many leading cards are the search's own results. Facebook returns ~100, then fills the page with other
-    vehicles starting over at the search's minimum price. The end is where the make stops matching (8 of the next
-    10 cards are another make) or the price falls back to the floor after having climbed. A single pinned card
-    at the top is ignored."""
-    low = [t.lower() for t in titles]
-    is_make = [not make_words or any(w in t for w in make_words) for t in low]
+    """How many leading cards are the search's own results. Facebook's make pages mix other makes in all the
+    way down (live check 2026-12-14: ~50-75% Chevrolets on the Chevrolet page), so the make never ends it. The
+    end is where the price falls back to the search's floor and stays there: Facebook fills the rest of the
+    page with other vehicles starting over at the minimum. A single low card (a price drop) doesn't count."""
+    low = floor * 1.03 + 50
+    climbed = floor + max(300, 0.2 * floor)
     top = floor
     for i, p in enumerate(prices):
-        if make_words and i >= 10 and not is_make[i] and sum(not m for m in is_make[i:i + 10]) >= 8:
-            return i
-        if i >= 20 and p is not None and top > floor * 1.1 + 100 and p <= floor * 1.03 + 50:
-            return i
+        if i >= 20 and p is not None and p <= low and top >= climbed:
+            nxt = [q for q in prices[i:i + 6] if q is not None]
+            if len(nxt) >= 4 and sum(q <= low + max(150, 0.05 * floor) for q in nxt) >= len(nxt) - 1:
+                return i
         if p is not None and i >= 1:
             top = max(top, p)
     return len(prices)
 
 
 def next_page(search: Search, titles: list[str], prices: list[int | None]) -> Search | None:
-    """The follow-up search when a cheapest-first search was cut off by the cap: same band, starting at the
-    last price the true results reached. None when the band is fully covered."""
+    """The follow-up search when a cheapest-first page came back full: same band, starting where its prices
+    had got to (median of the last 10 in-band prices, so one odd price can't skip part of the band). None when
+    the band is covered."""
     if search.sort != "price_ascend" or search.kind != "deal":
         return None
     n = true_count(titles, prices, search.make_words, search.min_price)
-    reached = next((p for p in reversed(prices[:n]) if p is not None), 0)
-    if n < REAL_CAP or reached >= search.max_price or reached <= search.min_price:
+    band = [p for p in prices[:n] if p is not None and search.min_price <= p <= search.max_price]
+    if n < REAL_CAP or len(band) < 10:
         return None
-    return replace(search, min_price=reached)
+    reached = int(median(band[-10:]))
+    if reached >= search.max_price or max(band) >= 0.98 * search.max_price:
+        return None
+    return replace(search, min_price=max(reached, search.min_price + 1))
 
 
-def padded(titles: list[str], make_words: tuple[str, ...], window: int = 40, min_share: float = 0.25) -> bool:
+def padded(titles: list[str], make_words: tuple[str, ...], window: int = 40, min_share: float = 0.10) -> bool:
     """True once a make search has run past its real results: under min_share of the last `window` new cards
     are that make (Facebook fills the rest of the page with other vehicles)."""
     if not make_words or len(titles) < window:
@@ -327,10 +340,11 @@ class FacebookCollector:
         self.scrolls_left = scroll_budget          # per scan: bounds how hard a scan pages through results
 
     async def search(self, page: Page, on_search: Callable[[Search, list[Listing], float, str | None], None]
-                     | None = None, budget: int | None = None, daily_market: bool = False) -> list[Listing]:
+                     | None = None, budget: int | None = None, sweep: bool = False,
+                     reserve: int = 0) -> list[Listing]:
         """Phase 1: the full scan, up to `budget` page loads. on_search(search, cards, seconds, error) records
         each search. Several empty searches in a row = Facebook quietly throttling: stop (BotCheck)."""
-        searches = plan_searches(daily_market)
+        searches = plan_searches(sweep)
         if budget is not None and budget < len(searches):
             log.warning("facebook: page budget %d < %d searches; deal searches run first", budget, len(searches))
             searches = searches[:max(budget, 0)]
@@ -363,7 +377,11 @@ class FacebookCollector:
             nxt = next_page(search, [c.title for c in found], [c.price for c in found])
             band = (search.target, search.min_year)
             limit = search.max_pages or MAX_PAGES_PER_BAND
-            if nxt and pages.get(band, 1) < limit:
+            room = budget is None or budget - (i + 1) > len(queue) + reserve   # the rest of the plan + reads
+            if nxt and not room:
+                log.warning("facebook: %s cut off at $%d: page budget kept for the rest of the scan",
+                            search.label, nxt.min_price)
+            elif nxt and pages.get(band, 1) < limit:
                 pages[band] = pages.get(band, 1) + 1
                 queue.insert(0, nxt)               # finish this price band before moving on
             elif nxt:

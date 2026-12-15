@@ -338,3 +338,12 @@ GM 4L60E small trucks/SUVs, older Ram, Ford 6F).
   transmission job, GM and other, grouped by unit).
 - Daily Facebook page budget raised 330 -> 450 (a full scan is ~100-130 page loads).
 - Not yet: Copart for families; KSL still parked.
+
+## Facebook coverage (2026-12-14 audit)
+- Facebook's make pages (category/<make>) mix other makes in all the way down (~50-75% the make) and load
+  ~85-100 cards per search. The old end-of-results check read the mixing as the end and stopped most cheapest-
+  first bands early (e.g. Chevrolet 2007-2014 <= $6,000 stopped near $2,000). Now only a sustained fall back to
+  the floor price ends a page, and a full page always gets a follow-up from the median of its last prices.
+- First scan of the day = full sweep: every band cheapest first to its top price, keywords, GM + family market
+  samples. Later scans = every band newest first (one page) + keywords. Follow-up pages never eat the budget
+  kept for the rest of the scan and its reads.

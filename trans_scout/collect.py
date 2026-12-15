@@ -200,8 +200,12 @@ async def run_collector(name: str, cfg: Mapping[str, Any], *, read: bool = True,
     try:
         async with browser(name) as ctx:
             page = await first_page(ctx)
-            cards = await collector.search(page, on_search, budget=page_budget,
-                                           daily_market=await asyncio.to_thread(_first_scan_today, name, run_id))
+            sweep = await asyncio.to_thread(_first_scan_today, name, run_id)
+            log.info("%s: %s", name, "daily full sweep" if sweep else "newest-first scan")
+            if sweep and hasattr(collector, "scrolls_left"):
+                collector.scrolls_left = cfg["facebook_safety"].get("max_scrolls_per_sweep", collector.scrolls_left)
+            cards = await collector.search(page, on_search, budget=page_budget, sweep=sweep,
+                                           reserve=cfg["deal_filter"]["max_reads_per_scan"])
             max_reads = None
             if page_budget is not None:
                 max_reads = max(0, page_budget - len(plan_searches_done(log_conn, run_id)))
