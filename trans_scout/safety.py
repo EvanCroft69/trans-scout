@@ -20,7 +20,7 @@ class Usage:
 
 def usage(conn: sqlite3.Connection, site: str, now: datetime) -> Usage:
     utc = lambda t: t.astimezone(timezone.utc).isoformat(timespec="seconds")  # noqa: E731  (db stores UTC)
-    day = utc(now.replace(hour=0, minute=0, second=0, microsecond=0))       # local midnight
+    day = utc(now.astimezone().replace(hour=0, minute=0, second=0, microsecond=0))   # local midnight
     week = utc(now - timedelta(days=7))
     one = lambda q, *a: conn.execute(q, a).fetchone()[0]  # noqa: E731
     first = one("SELECT min(started_at) FROM scan_runs WHERE site=?", site)

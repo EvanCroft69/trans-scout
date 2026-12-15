@@ -83,3 +83,21 @@ def test_empty_streak_stops_scan(monkeypatch):
     with pytest.raises(BotCheck):
         asyncio.run(fb.FacebookCollector(empty_streak=3).search(None, lambda *a: seen.append(a)))
     assert len(seen) == 3
+
+
+def test_day_starts_at_local_midnight_even_when_given_utc(tmp_path, monkeypatch):
+    import os, time
+    from datetime import datetime, timezone
+    from trans_scout.storage import db
+    from trans_scout import safety
+    monkeypatch.setenv("TZ", "America/Denver"); time.tzset()
+    try:
+        conn = db.connect(tmp_path / "s.db")
+        # A scan at 4pm Mountain (23:00 UTC) still counts at 6pm Mountain (01:00 UTC the next day).
+        conn.execute("INSERT INTO scan_runs (site, started_at, status, settings) VALUES ('facebook', '2026-12-14T23:00:00+00:00', 'ok', '{}')")
+        rid = conn.execute("SELECT max(id) FROM scan_runs").fetchone()[0]
+        conn.execute("INSERT INTO search_log (run_id, kind, target, url, cards, in_scope) VALUES (?, 'deal', 'gmc', 'u', 1, 1)", (rid,))
+        u = safety.usage(conn, "facebook", datetime(2026, 12, 15, 1, 0, tzinfo=timezone.utc))
+        assert u.scans_today == 1
+    finally:
+        monkeypatch.delenv("TZ"); time.tzset()
