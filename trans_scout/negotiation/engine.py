@@ -12,7 +12,7 @@ from typing import Any, Callable, Mapping, Sequence
 
 from trans_scout.negotiation import templates
 from trans_scout.negotiation.state import (Action, Convo, FollowState, Intent, Ladder, Reply, after_send,
-                                           build_ladder, decide, followup, profit_at)
+                                           build_ladder, decide, followup, followup_offer, profit_at)
 from trans_scout.storage import convos, db
 
 log = logging.getLogger(__name__)
@@ -156,6 +156,10 @@ def mark_sent(conn: sqlite3.Connection, msg: Any, *, thread_url: str | None = No
         fields.update(last_offer=c.last_offer, counters_used=c.counters_used, status="offered")
     elif kind == "close_high":
         fields["status"] = "closed_high"
+    elif kind == "followup_raise":
+        c = after_send(convo_of(conv), Action("send", "counter", msg["price"]))
+        fields.update(last_offer=c.last_offer, counters_used=c.counters_used,
+                      followups_sent=conv["followups_sent"] + 1)
     elif kind in ("followup", "stands", "price_drop"):
         fields["followups_sent"] = conv["followups_sent"] + (kind == "followup")
         fields["stands_sent"] = conv["stands_sent"] or kind == "stands"
@@ -252,6 +256,8 @@ def draft_followups(conn: sqlite3.Connection, cfg: Mapping[str, Any], now: datet
             db.set_stage(conn, conv["listing_id"], "cold")
         else:
             offer = conv["last_offer"] if due != "stands" else ladder_of(conv).cap
+            if due == "followup" and (raised := followup_offer(convo_of(conv), cfg)) is not None:
+                due, offer = "followup_raise", raised
             _queue(conn, conv["id"], due, offer, conv["title"], _json(conv["analysis"]), _status_for_new(cfg), rng)
             made += 1
     return made

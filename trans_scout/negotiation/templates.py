@@ -28,6 +28,11 @@ TEMPLATES: dict[str, tuple[str, ...]] = {
         "Hey just checking if you still have this? ${offer} cash still stands",
         "Still interested if you haven't sold it, ${offer} cash and I can grab it this week",
     ),
+    "followup_raise": (
+        "Hey still have this? I could do ${offer} cash and come grab it this week",
+        "Just checking back on the {model}. If it's still around I can do ${offer} cash, pick up whenever works",
+        "Still interested if you haven't sold it. Could come up to ${offer} cash and get it out of your way",
+    ),
     "stands": (
         "Hey is the {model} still around? ${offer} cash still stands if you want it gone",
     ),

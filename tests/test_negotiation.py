@@ -35,7 +35,7 @@ def _cfg(**messaging):
 # ---------------- ladder ----------------
 def test_ladder_steps_up_to_target_when_asking_is_high():
     lad = build_ladder(V, 6000, CFG)
-    assert lad.steps == (1700, 2000, 2500) and lad.cap == 2500 and lad.walk_away == 3900
+    assert lad.steps == (2000, 2250, 2500) and lad.cap == 2500 and lad.walk_away == 3900   # 40% of ask < 80% of cap
 
 
 def test_ladder_cap_is_the_asking_price_when_it_is_under_target():
@@ -219,8 +219,8 @@ def test_opener_needs_a_graded_photo_and_uses_the_grader(conn):
     notices = engine.draft_openers(conn, _cfg(), NOW, grade=grade, rng=random.Random(0))
     conv = convos.for_listing(conn, lid)
     msgs = convos.messages(conn, conv["id"])
-    assert conv["status"] == "drafted" and conv["last_offer"] == 1700
-    assert len(msgs) == 1 and msgs[0]["status"] == "draft" and "$1,700" in msgs[0]["text"]
+    assert conv["status"] == "drafted" and conv["last_offer"] == 2000
+    assert len(msgs) == 1 and msgs[0]["status"] == "draft" and "$2,000" in msgs[0]["text"]
     assert notices and "approve" in notices[0].title
 
 
@@ -258,10 +258,10 @@ def test_full_negotiation_to_price_agreed(conn):
 
     n = engine.apply_reply(conn, convos.get(conn, cid), ["no way, 5000"], Reply(Intent.COUNTER, 5000), _cfg())
     counter = [m for m in convos.messages(conn, cid) if m["kind"] == "counter"][0]
-    assert counter["price"] == 2000 and counter["status"] == "approved" and n == []   # counters send on their own
+    assert counter["price"] == 2250 and counter["status"] == "approved" and n == []   # counters send on their own
     engine.mark_sent(conn, convos.get_message(conn, counter["id"]))
     c = convos.get(conn, cid)
-    assert c["last_offer"] == 2000 and c["counters_used"] == 1
+    assert c["last_offer"] == 2250 and c["counters_used"] == 1
 
     n = engine.apply_reply(conn, c, ["ok 2400 and it's yours"], Reply(Intent.COUNTER, 2400), _cfg())
     c = convos.get(conn, cid)
@@ -315,8 +315,11 @@ def test_followups_are_drafted_when_due(conn, monkeypatch):
     conn.execute("UPDATE conversations SET last_out_at=? WHERE id=?", (old, cid))
     assert engine.draft_followups(conn, _cfg(), datetime.now(timezone.utc)) == 1
     assert engine.draft_followups(conn, _cfg(), datetime.now(timezone.utc)) == 0   # one pending is enough
-    msgs = [m for m in convos.messages(conn, cid) if m["kind"] == "followup"]
-    assert msgs and "$1,700" in msgs[0]["text"]
+    msgs = [m for m in convos.messages(conn, cid) if m["kind"] == "followup_raise"]
+    assert msgs and msgs[0]["price"] == 2250 and "$2,250" in msgs[0]["text"]       # no reply: come up one step
+    engine.mark_sent(conn, convos.get_message(conn, msgs[0]["id"]))
+    c = convos.get(conn, cid)
+    assert c["last_offer"] == 2250 and c["counters_used"] == 1 and c["followups_sent"] == 1
 
 
 def test_messaging_pages_have_their_own_budget(conn):
@@ -381,7 +384,7 @@ def test_offers_pages_and_approve_flow(conn, client):
     engine.draft_openers(conn, _cfg(), NOW, rng=random.Random(0))
     conn.commit()
     r = client.get("/inbox")
-    assert r.status_code == 200 and "First offers to approve (1)" in r.text and "$1,700" in r.text
+    assert r.status_code == 200 and "First offers to approve (1)" in r.text and "$2,000" in r.text
     msg = convos.outbox(conn, "draft")[0]
     r = client.post(f"/msg/{msg['id']}/approve", data={"text": "  Would you do $1,700 cash?  "},
                     follow_redirects=False)
@@ -416,3 +419,27 @@ def test_no_first_offer_until_the_second_read_passes(conn):
     assert convos.for_listing(conn, failed) is None and convos.for_listing(conn, pending) is None
     why = engine.offer_blockers(db.get_listing(conn, failed), _cfg())
     assert "not confirmed by the second read" in why
+
+
+def test_opener_is_not_insulting_but_leaves_room_to_come_up():
+    n = CFG["negotiation"]
+    v = {"walk_away": 2000, "target": 900, "opening": 600, "fast_sale": 6000, "repair": 1500,
+         "transport": 100, "selling": 150}
+    lad = build_ladder(v, 3500, CFG)
+    assert lad.opener >= 700                                  # was $600: about 17% of a $3,500 ask
+    assert lad.opener <= n["opener_max_pct_of_cap"] * lad.cap  # still room for raises
+    assert len(lad.steps) == 3 and lad.cap == 900
+    big = build_ladder({**v, "walk_away": 5000, "target": 2500, "opening": 1700}, 5000, CFG)
+    assert big.opener == 2000                                 # 40% of asking, under 80% of the $2,500 cap
+
+
+def test_unanswered_followups_raise_one_step_at_a_time_within_the_counter_limit():
+    from trans_scout.negotiation.state import followup_offer
+    lad = build_ladder({"walk_away": 5000, "target": 2500, "opening": 1700}, 5000, CFG)
+    c = Convo(ladder=lad, last_offer=lad.opener)
+    first = followup_offer(c, CFG)
+    assert lad.opener < first < lad.cap
+    c2 = Convo(ladder=lad, last_offer=first, counters_used=1)
+    assert followup_offer(c2, CFG) == lad.cap
+    assert followup_offer(Convo(ladder=lad, last_offer=lad.cap, counters_used=2), CFG) is None   # stays put
+    assert followup_offer(Convo(ladder=lad, last_offer=lad.opener, counters_used=2), CFG) is None

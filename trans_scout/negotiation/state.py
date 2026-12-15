@@ -74,6 +74,9 @@ def build_ladder(v: Mapping[str, Any], asking: int | None, cfg: Mapping[str, Any
     opener = opening
     if asking:
         cap = min(cap, asking)
+        # Not so low the seller ignores it, but leave room for follow-ups and counters to come up.
+        firm = min(n["opener_min_pct_of_asking"] * asking, n["opener_max_pct_of_cap"] * cap)
+        opener = max(opener, marketplace_round(firm))
         opener = min(opener, marketplace_round(n["opener_pct_of_asking"] * asking))
     opener = min(opener, cap)
     if opener < n["min_offer"]:
@@ -113,6 +116,13 @@ def decide(c: Convo, r: Reply, cfg: Mapping[str, Any]) -> Action:
     if r.intent is Intent.QUESTION and r.question in (Question.PICKUP, Question.PAYMENT, Question.PURPOSE):
         return Action("send", f"answer_{r.question.value}", c.last_offer, f"canned answer: {r.question.value}")
     return Action("handoff", reason="reply the bot can't handle")
+
+
+def followup_offer(c: Convo, cfg: Mapping[str, Any]) -> int | None:
+    """An unanswered follow-up raises one ladder step (counts as a counter). None: repeat the last offer."""
+    if c.counters_used >= cfg["negotiation"]["max_counters"]:
+        return None
+    return next_step(c)
 
 
 def after_send(c: Convo, a: Action) -> Convo:

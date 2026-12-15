@@ -192,6 +192,9 @@ port = 7171
 max_counters = 2            # raises after the opener
 opener_pct_of_asking = 0.70 # the opener is never more than this share of the asking price
 min_offer = 500             # never open lower than this (unless the most we'd pay is lower)
+opener_min_pct_of_asking = 0.40  # don't open below this share of the ask (too low and sellers ignore it)...
+opener_max_pct_of_cap = 0.80     # ...but keep the opener at most this share of target, to leave room to come up
+# Unanswered follow-ups (messaging.followup_days) each raise one ladder step; they share max_counters.
 min_photos_graded = 1       # no offer until the AI graded at least this many photos
 min_confidence = 0.5        # no offer when the AI is less sure than this that something failed
 
