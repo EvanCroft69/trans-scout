@@ -28,7 +28,7 @@ log = logging.getLogger(__name__)
 BASE = "https://www.facebook.com"
 CITY = "saltlakecity"          # FB's area slug nearest Eagle Mountain
 RADIUS_KM = 644                # 400 mi
-FAMILY_MAX_PAGES = 12          # follow-up pages per "Other deals" band
+FAMILY_MAX_PAGES = 20          # follow-up pages per "Other deals" band
 
 @dataclass(frozen=True)
 class Search:
