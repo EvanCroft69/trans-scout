@@ -124,6 +124,13 @@ def plan_searches(sweep: bool = False) -> list[Search]:
 
 REAL_CAP = 60          # Facebook loads ~85-100 cards per search; a page this full means the band continues past it
 MAX_PAGES_PER_BAND = 20
+MAX_CRASHES_PER_SCAN = 8          # Chromium tab crashes before the scan gives up (an error, not a block)
+
+
+def is_crash(exc: BaseException) -> bool:
+    """Chromium killed or closed the tab. That's our browser, not Facebook, so it never counts as throttling."""
+    text = f"{type(exc).__name__} {exc}".lower()
+    return any(w in text for w in ("target crashed", "page crashed", "targetclosed", "has been closed"))
 
 
 def true_count(titles: list[str], prices: list[int | None], make_words: tuple[str, ...], floor: int) -> int:
@@ -338,6 +345,21 @@ class FacebookCollector:
                  empty_streak: int = 3, scroll_budget: int = 400):
         self.search_pause, self.read_pause, self.empty_streak = search_pause, read_pause, empty_streak
         self.scrolls_left = scroll_budget          # per scan: bounds how hard a scan pages through results
+        self.page: Page | None = None              # the live tab; replaced if Chromium crashes it
+        self.crashes = 0
+
+    async def _replace_page(self, page: Page) -> Page:
+        """Chromium killed the tab (usually memory after long scrolling): close it and carry on in a fresh one."""
+        self.crashes += 1
+        if self.crashes > MAX_CRASHES_PER_SCAN:
+            raise RuntimeError(f"browser tab crashed {self.crashes} times this scan; stopping")
+        log.warning("facebook: browser tab crashed; opening a fresh tab (%d this scan)", self.crashes)
+        try:
+            await page.close()
+        except Exception:
+            pass
+        self.page = await page.context.new_page()
+        return self.page
 
     async def search(self, page: Page, on_search: Callable[[Search, list[Listing], float, str | None], None]
                      | None = None, budget: int | None = None, sweep: bool = False,
@@ -351,6 +373,8 @@ class FacebookCollector:
         cards: dict[str, Listing] = {}
         empty = 0
         queue, i, pages = list(searches), -1, {}
+        page = self.page = page
+        retried: set[Search] = set()
         while queue:
             search = queue.pop(0)
             i += 1
@@ -365,12 +389,18 @@ class FacebookCollector:
             except Exception as exc:          # one bad page must not sink the scan
                 error = f"{type(exc).__name__}: {exc}"[:300]
                 log.warning("facebook: %s failed: %s", search.label, error)
+                if is_crash(exc):
+                    page = await self._replace_page(page)
+                    if search not in retried:
+                        retried.add(search)
+                        queue.insert(0, search)
             for card in found:
                 if is_candidate(card):
                     cards.setdefault(card.source_id, card)
             if on_search:
                 on_search(search, found, time.monotonic() - started, error)
-            empty = empty + 1 if not found else 0
+            if error is None:                 # a failed page says nothing about throttling
+                empty = empty + 1 if not found else 0
             if empty >= self.empty_streak:
                 raise BotCheck(f"{empty} searches in a row returned nothing (quiet throttling?)")
             log.info("facebook: %s: %d cards, %d in scope", search.label, len(found), sum(map(is_candidate, found)))
@@ -394,6 +424,7 @@ class FacebookCollector:
     async def read(self, page: Page, picked: list[Listing]) -> list[Listing]:
         """Phase 2: open the chosen listings, slowly."""
         results = []
+        page = self.page or page
         for card in picked:
             await pause(*self.read_pause)     # long, random gaps between listing views
             try:
@@ -402,4 +433,6 @@ class FacebookCollector:
                 raise
             except Exception as exc:
                 log.warning("facebook detail failed %s: %s", card.url, exc)
+                if is_crash(exc):
+                    page = await self._replace_page(page)
         return results

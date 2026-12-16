@@ -180,3 +180,72 @@ def test_family_market_sample_runs_once_a_day():
     assert FAMILY_MARKET_SEARCHES and all(s.kind == "market" and s.max_price == 40000 for s in FAMILY_MARKET_SEARCHES)
     assert set(FAMILY_MARKET_SEARCHES) <= set(plan_searches(True))
     assert not set(FAMILY_MARKET_SEARCHES) & set(plan_searches(False))
+
+
+# ---- browser tab crashes are not Facebook throttling ----
+import asyncio as _asyncio
+from trans_scout.models import Listing, Source
+from trans_scout.collectors import facebook as _fb
+
+
+class _Ctx:
+    def __init__(self):
+        self.opened = 0
+
+    async def new_page(self):
+        self.opened += 1
+        return _Page(self)
+
+
+class _Page:
+    def __init__(self, ctx, crashed=False):
+        self.context, self.crashed, self.closed = ctx, crashed, False
+
+    async def close(self):
+        self.closed = True
+
+
+def _run_search(monkeypatch, crash_at, empty_after=None):
+    """Fake _search: the page crashes on the given call numbers; a crashed page fails every later call."""
+    calls = {"n": 0}
+
+    async def fake_search(self, page, search):
+        calls["n"] += 1
+        if page.crashed or calls["n"] in crash_at:
+            page.crashed = True
+            raise RuntimeError("Page.goto: Target crashed")
+        if empty_after is not None and calls["n"] > empty_after:
+            return []
+        return [Listing(Source.FACEBOOK, str(calls["n"]), "u", "2010 GMC Yukon SLT", 3000, year=2010)]
+
+    async def no_pause(*a):
+        return None
+
+    monkeypatch.setattr(_fb.FacebookCollector, "_search", fake_search)
+    monkeypatch.setattr(_fb, "pause", no_pause)
+    monkeypatch.setattr(_fb, "next_page", lambda *a: None)
+    ctx = _Ctx()
+    first = _Page(ctx)
+    col = _fb.FacebookCollector(empty_streak=3)
+    errors = []
+    cards = _asyncio.run(col.search(first, lambda s, f, t, e: errors.append(e)))
+    return col, first, ctx, cards, errors, calls
+
+
+def test_crashed_tab_is_replaced_and_the_search_retried(monkeypatch):
+    col, first, ctx, cards, errors, calls = _run_search(monkeypatch, crash_at={3})
+    assert first.closed and ctx.opened == 1 and col.page is not first
+    plan = _fb.plan_searches(False)
+    assert calls["n"] == len(plan) + 1                    # every search ran, the crashed one twice
+    assert sum(e is not None for e in errors) == 1
+
+
+def test_crashes_never_look_like_throttling(monkeypatch):
+    """Three crashes in a row used to raise 'quiet throttling' and back the bot off for hours."""
+    col, first, ctx, cards, errors, calls = _run_search(monkeypatch, crash_at={2, 3, 4, 5, 6, 7})
+    assert ctx.opened >= 3                                # no BotCheck raised
+
+
+def test_real_empty_results_still_stop_the_scan(monkeypatch):
+    with pytest.raises(BotCheck):
+        _run_search(monkeypatch, crash_at=set(), empty_after=2)
