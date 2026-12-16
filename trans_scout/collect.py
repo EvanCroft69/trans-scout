@@ -171,6 +171,21 @@ def _first_scan_today(name: str, run_id: int) -> bool:
     return n == 0
 
 
+def _carried_bands(name: str) -> list:
+    """Cheapest-first bands the latest finished scan today had to cut off (page cap or budget), to finish next."""
+    from trans_scout.collectors.facebook import Search
+    midnight = datetime.now().astimezone().replace(hour=0, minute=0, second=0, microsecond=0)
+    since = midnight.astimezone(timezone.utc).isoformat(timespec="seconds")
+    with db.session() as conn:
+        row = conn.execute("SELECT stats FROM scan_runs WHERE site=? AND started_at >= ? AND stats IS NOT NULL "
+                           "AND json_extract(stats, '$.cut_off') IS NOT NULL ORDER BY id DESC LIMIT 1",
+                           (name, since)).fetchone()
+    if not row:
+        return []
+    fields = set(Search.__dataclass_fields__)
+    return [Search(**{k: v for k, v in d.items() if k in fields}) for d in json.loads(row[0])["cut_off"]]
+
+
 def _notify(cfg: Mapping[str, Any]) -> int:
     from trans_scout.scheduler import notify_new_leads
     return notify_new_leads(cfg)
@@ -204,8 +219,12 @@ async def run_collector(name: str, cfg: Mapping[str, Any], *, read: bool = True,
             log.info("%s: %s", name, "daily full sweep" if sweep else "newest-first scan")
             if sweep and hasattr(collector, "scrolls_left"):
                 collector.scrolls_left = cfg["facebook_safety"].get("max_scrolls_per_sweep", collector.scrolls_left)
+            resume = [] if sweep else await asyncio.to_thread(_carried_bands, name)
+            if resume:
+                log.info("%s: finishing %d band(s) cut off earlier today", name, len(resume))
             cards = await collector.search(page, on_search, budget=page_budget, sweep=sweep,
-                                           reserve=cfg["deal_filter"]["max_reads_per_scan"])
+                                           reserve=cfg["deal_filter"]["max_reads_per_scan"], resume=resume)
+            stats["cut_off"] = [asdict(s) for s in getattr(collector, "cut_offs", [])]
             max_reads = None
             if page_budget is not None:
                 max_reads = max(0, page_budget - len(plan_searches_done(log_conn, run_id)))

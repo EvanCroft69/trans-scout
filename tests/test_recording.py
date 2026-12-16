@@ -110,3 +110,26 @@ def test_unconfirmed_leads_stay_in_the_app(env, monkeypatch):
     assert scheduler.notify_new_leads(CFG) == 1
     with db.session() as conn:
         assert conn.execute("SELECT notified_at FROM listings WHERE id=?", (failed,)).fetchone()[0] is None
+
+
+def test_cut_off_bands_carry_to_the_next_scan_today(env):
+    from dataclasses import asdict
+    from trans_scout.collectors.facebook import DEAL_SEARCHES, Search
+    left = Search(**{**asdict(DEAL_SEARCHES[0]), "min_price": 4901})
+    with db.session() as conn:
+        old = db.start_run(conn, "facebook", "x", "{}")
+        db.finish_run(conn, old, "ok", {"cut_off": [asdict(left)]})
+        conn.execute("UPDATE scan_runs SET started_at='2000-01-01T00:00:00+00:00' WHERE id=?", (old,))
+        conn.commit()
+        assert collect._carried_bands("facebook") == []                 # yesterday's leftovers don't count
+        run = db.start_run(conn, "facebook", "x", "{}")
+        db.finish_run(conn, run, "ok", {"cut_off": [asdict(left)]})
+        conn.commit()
+        assert collect._carried_bands("facebook") == [left]
+        later = db.start_run(conn, "facebook", "x", "{}")
+        db.finish_run(conn, later, "ok", {"cut_off": []})               # the next scan finished them
+        conn.commit()
+        assert collect._carried_bands("facebook") == []
+        db.start_run(conn, "facebook", "x", "{}")                       # still running: no stats yet
+        conn.commit()
+        assert collect._carried_bands("facebook") == []

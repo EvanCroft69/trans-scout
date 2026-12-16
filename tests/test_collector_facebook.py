@@ -249,3 +249,52 @@ def test_crashes_never_look_like_throttling(monkeypatch):
 def test_real_empty_results_still_stop_the_scan(monkeypatch):
     with pytest.raises(BotCheck):
         _run_search(monkeypatch, crash_at=set(), empty_after=2)
+
+
+def _paging_run(monkeypatch, resume=None, sweep=True, max_pages=3):
+    """Every cheapest-first deal page comes back full, so each band keeps paging until its page cap."""
+    seen = []
+
+    async def fake_search(self, page, search):
+        seen.append(search)
+        return [Listing(Source.FACEBOOK, str(len(seen)), "u", "2010 GMC Yukon SLT", 3000, year=2010)]
+
+    async def no_pause(*a):
+        return None
+
+    def always_more(search, titles, prices):
+        if search.kind != "deal" or search.sort != "price_ascend":
+            return None
+        return _fb.replace(search, min_price=search.min_price + 100)
+
+    monkeypatch.setattr(_fb.FacebookCollector, "_search", fake_search)
+    monkeypatch.setattr(_fb, "pause", no_pause)
+    monkeypatch.setattr(_fb, "next_page", always_more)
+    monkeypatch.setattr(_fb, "MAX_PAGES_PER_BAND", max_pages)
+    monkeypatch.setattr(_fb, "FAMILY_SEARCHES", ())
+    monkeypatch.setattr(_fb, "FRESH_SEARCHES", ())
+    col = _fb.FacebookCollector(empty_streak=3)
+    _asyncio.run(col.search(_Page(_Ctx()), None, sweep=sweep, resume=resume))
+    return col, seen
+
+
+def test_bands_cut_off_by_the_page_cap_are_remembered(monkeypatch):
+    col, seen = _paging_run(monkeypatch)
+    deal_bands = {(s.target, s.min_year) for s in _fb.DEAL_SEARCHES}
+    assert {(s.target, s.min_year) for s in col.cut_offs} == deal_bands
+    first = next(s for s in col.cut_offs if (s.target, s.min_year) == (_fb.DEAL_SEARCHES[0].target,
+                                                                       _fb.DEAL_SEARCHES[0].min_year))
+    assert first.min_price == _fb.DEAL_SEARCHES[0].min_price + 300     # three pages in, it picks up from there
+
+
+def test_a_later_scan_finishes_the_cut_off_bands_first(monkeypatch):
+    left = _fb.replace(_fb.DEAL_SEARCHES[0], min_price=4901)
+    col, seen = _paging_run(monkeypatch, resume=[left], sweep=False, max_pages=2)
+    assert seen[0] == left and seen[1].min_price == 5001                # continues cheapest-first from $4,901
+    assert [s for s in col.cut_offs if s.target == left.target and s.min_price == 5101]
+
+
+def test_no_cut_offs_when_every_band_reaches_its_top_price(monkeypatch):
+    monkeypatch.setattr(_fb, "MAX_PAGES_PER_BAND", 20)
+    col, first, ctx, cards, errors, calls = _run_search(monkeypatch, crash_at=set())
+    assert col.cut_offs == []

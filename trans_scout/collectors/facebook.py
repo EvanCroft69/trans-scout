@@ -347,6 +347,7 @@ class FacebookCollector:
         self.scrolls_left = scroll_budget          # per scan: bounds how hard a scan pages through results
         self.page: Page | None = None              # the live tab; replaced if Chromium crashes it
         self.crashes = 0
+        self.cut_offs: list[Search] = []
 
     async def _replace_page(self, page: Page) -> Page:
         """Chromium killed the tab (usually memory after long scrolling): close it and carry on in a fresh one."""
@@ -363,10 +364,13 @@ class FacebookCollector:
 
     async def search(self, page: Page, on_search: Callable[[Search, list[Listing], float, str | None], None]
                      | None = None, budget: int | None = None, sweep: bool = False,
-                     reserve: int = 0) -> list[Listing]:
+                     reserve: int = 0, resume: list[Search] | None = None) -> list[Listing]:
         """Phase 1: the full scan, up to `budget` page loads. on_search(search, cards, seconds, error) records
-        each search. Several empty searches in a row = Facebook quietly throttling: stop (BotCheck)."""
-        searches = plan_searches(sweep)
+        each search. Several empty searches in a row = Facebook quietly throttling: stop (BotCheck).
+        resume: cheapest-first bands an earlier scan today had to cut off; they run first, from where they
+        stopped. Bands this scan cuts off are left in self.cut_offs for the next scan."""
+        searches = list(resume or ()) + plan_searches(sweep)
+        self.cut_offs = []
         if budget is not None and budget < len(searches):
             log.warning("facebook: page budget %d < %d searches; deal searches run first", budget, len(searches))
             searches = searches[:max(budget, 0)]
@@ -411,11 +415,14 @@ class FacebookCollector:
             if nxt and not room:
                 log.warning("facebook: %s cut off at $%d: page budget kept for the rest of the scan",
                             search.label, nxt.min_price)
+                self.cut_offs.append(nxt)
             elif nxt and pages.get(band, 1) < limit:
                 pages[band] = pages.get(band, 1) + 1
                 queue.insert(0, nxt)               # finish this price band before moving on
             elif nxt:
-                log.warning("facebook: %s still cut off after %d pages", search.label, limit)
+                log.warning("facebook: %s still cut off after %d pages; the next scan picks up at $%d",
+                            search.label, limit, nxt.min_price)
+                self.cut_offs.append(nxt)
             if queue:
                 await pause(*self.search_pause)
         log.info("facebook: %d in-scope cards from %d searches", len(cards), i + 1)
