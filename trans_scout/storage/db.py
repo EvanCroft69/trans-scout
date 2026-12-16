@@ -439,7 +439,9 @@ def goal_stats(conn: sqlite3.Connection, month: str) -> dict[str, Any]:
 
 
 def unnotified_targets(conn: sqlite3.Connection) -> list[sqlite3.Row]:
-    return conn.execute("SELECT * FROM listings WHERE is_target=1 AND active=1 AND notified_at IS NULL").fetchall()
+    """Leads ready for a phone alert: only ones the strict second read confirmed. Unconfirmed leads stay in the app."""
+    return conn.execute("SELECT * FROM listings WHERE is_target=1 AND active=1 AND notified_at IS NULL "
+                        "AND json_extract(analysis, '$.verified') = 1").fetchall()
 
 
 def mark_notified(conn: sqlite3.Connection, listing_id: int) -> None:

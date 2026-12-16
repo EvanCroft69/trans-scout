@@ -1,3 +1,4 @@
+import json
 """The tuning data recorded for each scan is complete and consistent, and the report's checks catch gaps."""
 import pytest
 
@@ -71,14 +72,41 @@ def test_comps_ignore_deal_search_listings(env):
     assert prices == [12000, 13000]
 
 
-def test_every_new_lead_is_pushed(env, monkeypatch):
+VAL = ('{"fast_sale": 9000, "repair": 1500, "transport": 34, "selling": 150, "min_profit": 2700,'
+       ' "walk_away": 4616, "target": 2000, "opening": 1400}')
+
+
+def _lead(conn, sid, verified):
+    lid, _ = db.upsert_listing(conn, card(sid, "2012 GMC Yukon SLT", 2800, 2012))
+    a = {"trans_failure": "yes", "failures": []}
+    if verified is not None:
+        a["verified"] = verified
+    conn.execute("UPDATE listings SET is_target=1, valuation=?, analysis=? WHERE id=?", (VAL, json.dumps(a), lid))
+    return lid
+
+
+def test_every_confirmed_lead_is_pushed_once(env, monkeypatch):
     from trans_scout import scheduler
     sent = []
-    monkeypatch.setattr(scheduler, "push", lambda title, body, cfg, **kw: sent.append((title, kw)) or True)
+    monkeypatch.setattr(scheduler, "push", lambda title, body, cfg, **kw: sent.append((title, body, kw)) or True)
     with db.session() as conn:
-        lid, _ = db.upsert_listing(conn, card("t1", "2012 GMC Yukon SLT", 2800, 2012))
-        conn.execute("UPDATE listings SET is_target=1, valuation=? WHERE id=?", (
-            '{"fast_sale": 9000, "repair": 1500, "transport": 34, "selling": 150, "min_profit": 2700,'
-            ' "walk_away": 4616, "target": 2000, "opening": 1400}', lid))
+        _lead(conn, "t1", True)
     assert scheduler.notify_new_leads(CFG) == 1 and "Lead" in sent[0][0]
+    assert "transmission" in sent[0][1]
     assert scheduler.notify_new_leads(CFG) == 0          # only once
+
+
+def test_unconfirmed_leads_stay_in_the_app(env, monkeypatch):
+    """Leads that failed the strict second read, or haven't had it yet, never buzz the phone."""
+    from trans_scout import scheduler
+    sent = []
+    monkeypatch.setattr(scheduler, "push", lambda title, body, cfg, **kw: sent.append(title) or True)
+    with db.session() as conn:
+        failed = _lead(conn, "t2", False)
+        pending = _lead(conn, "t3", None)
+    assert scheduler.notify_new_leads(CFG) == 0 and sent == []
+    with db.session() as conn:                            # the second read later confirms one: it pushes then
+        conn.execute("UPDATE listings SET analysis=json_set(analysis,'$.verified',json('true')) WHERE id=?", (pending,))
+    assert scheduler.notify_new_leads(CFG) == 1
+    with db.session() as conn:
+        assert conn.execute("SELECT notified_at FROM listings WHERE id=?", (failed,)).fetchone()[0] is None

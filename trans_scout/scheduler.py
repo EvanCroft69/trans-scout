@@ -22,6 +22,19 @@ def is_hot(row: Any) -> bool:
     return v["fast_sale"] - v["repair"] - v["transport"] - v["selling"] - row["price"] >= v["min_profit"]
 
 
+def failure_label(a: Mapping[str, Any]) -> str:
+    """Plain words for what failed, for the alert text."""
+    parts = []
+    if a.get("trans_failure") == "yes":
+        parts.append("transmission")
+    if a.get("afm_failure") == "yes":
+        parts.append("AFM/lifters")
+    parts += [str(f).replace("_", " ") for f in (a.get("failures") or []) if str(f) not in ("trans", "afm")]
+    if "trans" in (a.get("failures") or []) and "transmission" not in parts:
+        parts.insert(0, "transmission")
+    return ", ".join(parts) or "mechanical failure"
+
+
 def notify_copart(cfg: Mapping[str, Any]) -> int:
     """One push per newly qualifying Copart lot, with its lot number."""
     from trans_scout.copart_scan import lot_row
@@ -57,7 +70,7 @@ def notify_new_leads(cfg: Mapping[str, Any]) -> int:
         for row in db.unnotified_targets(conn):
             v = json.loads(row["valuation"] or "{}")
             hot = is_hot(row)
-            failure = "transmission/AFM"
+            failure = failure_label(json.loads(row["analysis"] or "{}"))
             ok = push(f"{'HOT ' if hot else ''}Lead: {row['title']}",
                       f"Asking ${row['price']:,} · offer ${v.get('opening', 0):,} → target ${v.get('target', 0):,} "
                       f"· walk away ${v.get('walk_away', 0):,} · {row['location'] or ''} ({failure})",
