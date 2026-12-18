@@ -55,7 +55,7 @@ h1 { font-size:21px; line-height:1.25; margin:10px 2px 4px; } h2 { font-size:15p
 /* lead cards */
 .card { display:block; background:var(--card); border-radius:16px; margin-bottom:12px; overflow:hidden; box-shadow:var(--shadow); }
 .card.dim { opacity:.62; }
-.card .hero { position:relative; height:170px; background:var(--soft); }
+.card .hero { display:block; position:relative; height:170px; background:var(--soft); }
 .card .hero img { width:100%; height:100%; object-fit:cover; display:block; }
 .card .hero .price-tag { position:absolute; left:10px; bottom:10px; background:rgba(17,24,39,.85); color:#fff; font-weight:800;
                          font-size:17px; padding:4px 10px; border-radius:10px; }
@@ -136,6 +136,12 @@ details.box summary { font-weight:700; cursor:pointer; }
 .fb { display:block; text-align:center; margin-top:10px; color:var(--accent); font-weight:600; }
 
 /* copart */
+.sec { font-size:17px; margin:18px 2px 8px; }
+.badges { display:flex; flex-wrap:wrap; gap:5px; margin-top:7px; }
+.card .thumb { float:right; width:84px; height:63px; object-fit:cover; border-radius:8px; margin:0 0 6px 8px; }
+.note.block { display:block; text-align:center; color:var(--accent); margin-bottom:12px; }
+details.box summary { cursor:pointer; list-style:none; } details.box summary::-webkit-details-marker { display:none; }
+details.box[open] summary { margin-bottom:8px; }
 .lot { display:flex; gap:10px; padding:10px 0; border-top:1px solid var(--line); color:var(--ink); }
 .lot:first-of-type { border-top:0; }
 .lot img { width:96px; height:72px; object-fit:cover; border-radius:8px; flex:none; }

@@ -1,29 +1,39 @@
 {% extends "base.html" %}{% block body %}
-<p class="count">{% if last %}Last Copart check {{ last|when }} · {{ total }} GM lots at Salt Lake, Ogden, Boise, Las Vegas{% else %}No Copart check yet{% endif %}</p>
-<p class="muted small">View only: the bot never logs in or bids. Tap a lot to open it on Copart.</p>
-<section class="box">
-  <h2>Worth a look ({{ matches|length }})</h2>
-  {% if not matches %}<p class="empty">Nothing qualifies right now: pure sale (or reserve met), a mechanical-failure sign, and room for your minimum profit.</p>{% endif %}
-  {% for r in matches %}
-  <a class="lot" href="{{ r.url }}" target="_blank" rel="noopener">
-    {% if r.image %}<img src="{{ r.image }}" alt="" loading="lazy">{% endif %}
-    <div>
-      <b>Lot {{ r.lot }}</b> · {{ r.name }}
-      <div class="muted small">{{ r.yard|title }} · {{ (r.road_miles or 0)|round|int }} mi · {{ '{:,}'.format(r.odometer) if r.odometer else '?' }} mi on it</div>
-      <div class="small">{{ r.signal }} · {{ r.sale_status|replace('_',' ')|lower }} · sale {{ r.sale }}</div>
-      <div class="small"><b>Bid up to {{ r.max_bid|money }}</b> · now {{ r.current_bid|money }} · sells fixed ~{{ r.fast_sale|money }}</div>
-    </div>
-  </a>{% endfor %}
-</section>
-<section class="box">
-  <h2>Other GM lots in range ({{ others|length }})</h2>
+<div class="chips">
+  <a class="chip {{ 'on' if show=='pure' }}" href="/copart">Pure sale · {{ pure_total }}</a>
+  <a class="chip {{ 'on' if show=='all' }}" href="/copart?show=all">All sale types · {{ total }}</a>
+</div>
+<p class="count">{% if last %}Checked {{ last|when }} · {{ lots }} GM lots at Salt Lake, Ogden, Boise, Las Vegas{% else %}No Copart check yet{% endif %}<br>
+View only: the bot never logs in or bids. Copy the lot number or open it on Copart.</p>
+
+<h2 class="sec">{{ 'Pure sale picks' if show=='pure' else 'Worth a look' }} <span class="muted">{{ picks|length }}</span></h2>
+{% if not picks %}<p class="empty">No {{ 'pure sale ' if show=='pure' }}lot qualifies right now: it needs a mechanical-failure sign and room for your minimum profit.</p>{% endif %}
+{% for r in picks %}{% include "_lot.html" %}{% endfor %}
+{% if hidden_picks %}<a class="note block" href="/copart?show=all">{{ hidden_picks }} more with reserve met or on approval · show all sale types</a>{% endif %}
+
+{% if mechanical %}
+<h2 class="sec">Mechanical, not a buy yet <span class="muted">{{ mechanical|length }}</span></h2>
+<p class="count">Failure signs, but the bid is already too high, the profit isn't there{{ ', or the sale type isn\'t pure' if show=='all' }}. Worth watching.</p>
+{% for r in mechanical %}{% with compact=True %}{% include "_lot.html" %}{% endwith %}{% endfor %}
+{% endif %}
+
+{% if hidden_mech %}<a class="note block" href="/copart?show=all">{{ hidden_mech }} more mechanical lot{{ 's' if hidden_mech != 1 }} on approval or minimum bid · show all sale types</a>{% endif %}
+
+<details class="box">
+  <summary><b>Other {{ 'pure sale ' if show=='pure' }}lots in range</b> <span class="muted">{{ rest|length }} · body damage, no mechanical sign</span></summary>
   <table class="nums">
     <tr><th>Lot</th><th>Vehicle</th><th>Why not</th></tr>
-    {% for r in others %}<tr>
+    {% for r in rest %}<tr>
       <td><a href="{{ r.url }}" target="_blank" rel="noopener">{{ r.lot }}</a></td>
-      <td>{{ r.name }}<br><span class="muted small">{{ r.yard|title }} · {{ r.damage|title if r.damage }}</span></td>
-      <td class="small">{{ r.reason }}</td>
+      <td>{{ r.name }}<br><span class="muted small">{{ r.yard_name or r.yard|title }} · {{ r.damage|title if r.damage }}</span></td>
+      <td class="small">{{ r.reason|replace('no mechanical-failure signal ', '') }}</td>
     </tr>{% endfor %}
   </table>
-</section>
+</details>
+<script>
+document.querySelectorAll('[data-copy]').forEach(b => b.addEventListener('click', e => {
+  e.preventDefault();
+  navigator.clipboard.writeText(b.dataset.copy).then(() => { b.textContent = 'Copied'; setTimeout(() => b.textContent = 'Copy lot #', 1500); });
+}));
+</script>
 {% endblock %}

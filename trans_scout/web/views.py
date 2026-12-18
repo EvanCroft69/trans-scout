@@ -213,3 +213,50 @@ def badges(conn: Any) -> dict[str, int]:
         "offers": one("SELECT count(*) FROM messages WHERE direction='out' AND status='draft'")
         + one("SELECT count(*) FROM conversations WHERE status IN ('needs_user','handoff','agreed')"),
     }
+
+
+def _pure(r: dict[str, Any]) -> bool:
+    return r.get("sale_status") == "PURE_SALE"
+
+
+def copart_sections(rows: list[dict[str, Any]], pure_only: bool = True) -> dict[str, Any]:
+    """Copart page groups. Pure sale (no reserve) is what the user buys, so it leads every group; with pure_only
+    the other sale types are hidden and only counted."""
+    pure_first = lambda rs: sorted(rs, key=lambda r: not _pure(r))  # noqa: E731  (stable: keeps sale-date order)
+    keep = (lambda r: _pure(r)) if pure_only else (lambda r: True)   # noqa: E731
+    picks = [r for r in rows if r.get("watch")]
+    mech = [r for r in rows if not r.get("watch") and r.get("signal")]
+    rest = [r for r in rows if not r.get("watch") and not r.get("signal")]
+    return {"picks": pure_first([r for r in picks if keep(r)]),
+            "hidden_picks": sum(not keep(r) for r in picks),
+            "mechanical": pure_first([r for r in mech if keep(r)]),
+            "hidden_mech": sum(not keep(r) for r in mech),
+            "rest": [r for r in rest if keep(r)],
+            "pure_total": sum(_pure(r) for r in rows), "total": len(rows)}
+
+
+def copart_card(r: dict[str, Any], now_ms: float) -> dict[str, Any]:
+    """Display fields for one lot: sale type and condition badges, a countdown, a bigger photo."""
+    cond = (r.get("condition") or "").upper()
+    cond_badge = ("good", "Runs & drives") if "RUNS AND DRIVES" in cond else \
+                 ("warn", "Starts, not confirmed driving") if "START" in cond else \
+                 ("fail", cond.title() or "Condition unknown")
+    status = r.get("sale_status") or ""
+    sale_badge = ("good", "Pure sale") if status == "PURE_SALE" else \
+                 ("info", "Reserve met") if status == "MINIMUM_BID" and r.get("reserve_met") else \
+                 ("warn", status.replace("_", " ").title() or "Sale type unknown")
+    left = None
+    if r.get("auction_ms"):
+        mins = int((r["auction_ms"] - now_ms) / 60000)
+        left = "sold or closing" if mins <= 0 else f"in {mins // 1440}d {mins % 1440 // 60}h" if mins >= 1440 \
+            else f"in {mins // 60}h {mins % 60}m"
+    image = r.get("image") or ""
+    yard = r.get("yard") or ""
+    if " - " in yard:                                   # "UT - OGDEN" -> "Ogden, UT"
+        state, city = yard.split(" - ", 1)
+        yard = f"{city.title()}, {state.upper()}"
+    words = [f"{w.title()}" if w.isalpha() and len(w) > 3 else w for w in (r.get("model") or "").split()]
+    name = " ".join(str(x) for x in (r.get("year"), (r.get("make") or "").title(), " ".join(words), r.get("trim") or "")
+                    if x).strip()
+    return {**r, "yard_name": yard, "name": name, "cond_badge": cond_badge, "sale_badge": sale_badge, "left": left,
+            "photo": image.replace("_thb.", "_ful.") if image.endswith("_thb.jpg") else image}

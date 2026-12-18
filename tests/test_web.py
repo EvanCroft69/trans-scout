@@ -87,3 +87,44 @@ def test_trans_type_names_the_transmission():
     assert trans_type({"trans": "6L80E"}, {"afm_failure": "yes"}, []) is None
     f150 = fm.load().get("f150")
     assert trans_type({}, {}, [f150.failure("trans")]) == "6R80/4R75"
+
+
+def _lot(lot, status, watch, signal="", reason="", reserve=False, profit=0, max_bid=0, cond="RUNS AND DRIVES"):
+    return {"lot": lot, "url": f"https://www.copart.com/lot/{lot}", "year": 2013, "make": "CHEVROLET",
+            "model": "SUBURBAN", "trim": "LT", "sale_status": status, "reserve_met": reserve, "watch": watch,
+            "signal": signal, "reason": reason, "profit_at_current": profit, "max_bid": max_bid, "current_bid": 0,
+            "condition": cond, "damage": "MECHANICAL", "auction_ms": None, "image": "https://cs/x_thb.jpg"}
+
+
+def test_copart_sections_put_pure_sale_first():
+    from trans_scout.web import views
+    rows = [_lot(1, "PURE_SALE", 1, "primary damage MECHANICAL", "pure sale", max_bid=1150),
+            _lot(2, "MINIMUM_BID", 1, "primary damage MECHANICAL", "minimum bid, reserve met", reserve=True),
+            _lot(3, "PURE_SALE", 0, "primary damage MECHANICAL", "bid past max"),
+            _lot(4, "ON_APPROVAL", 0, "primary damage MECHANICAL", "on approval"),
+            _lot(5, "PURE_SALE", 0, "", "no mechanical-failure signal (damage front end)"),
+            _lot(6, "ON_APPROVAL", 0, "", "no mechanical-failure signal (damage rear end)")]
+    pure = views.copart_sections(rows, pure_only=True)
+    assert [r["lot"] for r in pure["picks"]] == [1] and pure["hidden_picks"] == 1
+    assert [r["lot"] for r in pure["mechanical"]] == [3]
+    assert [r["lot"] for r in pure["rest"]] == [5]
+    every = views.copart_sections(rows, pure_only=False)
+    assert [r["lot"] for r in every["picks"]] == [1, 2]                  # pure sale still first
+    assert [r["lot"] for r in every["mechanical"]] == [3, 4]
+    assert every["hidden_picks"] == 0
+
+
+def test_copart_page_defaults_to_pure_sale(client):
+    with db.session() as conn:
+        conn.execute("INSERT INTO copart_lots (lot, data, first_seen, last_seen, active, in_scope, watch, reason, signal, "
+                     "fast_sale, repair, transport, max_bid, profit_at_current) VALUES (?,?,?,?,1,1,1,?,?,?,?,?,?,?)",
+                     (75485246, json.dumps(_lot(75485246, "PURE_SALE", 1)), "t", "t", "pure sale",
+                      "primary damage MECHANICAL", 6562, 2500, 70, 1150, 3482))
+        conn.execute("INSERT INTO copart_lots (lot, data, first_seen, last_seen, active, in_scope, watch, reason, signal, "
+                     "fast_sale, repair, transport, max_bid, profit_at_current) VALUES (?,?,?,?,1,1,1,?,?,?,?,?,?,?)",
+                     (111, json.dumps(_lot(111, "MINIMUM_BID", 1, reserve=True)), "t", "t", "minimum bid, reserve met",
+                      "primary damage MECHANICAL", 6000, 2500, 70, 900, 2000))
+    r = client.get("/copart")
+    assert r.status_code == 200 and "75485246" in r.text and "Pure sale" in r.text and "$1,150" in r.text
+    assert ">111<" not in r.text and "1 more with reserve met" in r.text
+    assert "111" in client.get("/copart?show=all").text

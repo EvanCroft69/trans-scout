@@ -1,0 +1,32 @@
+<div class="card{{ ' dim' if compact }}">
+  {% if not compact %}<a class="hero" href="{{ r.url }}" target="_blank" rel="noopener">
+    {% if r.photo %}<img src="{{ r.photo }}" alt="" loading="lazy" onerror="this.onerror=null;this.src='{{ r.image }}'">{% endif %}
+    {% if r.max_bid %}<span class="price-tag">Bid up to {{ r.max_bid|money }}</span>{% endif %}
+    <span class="state b {{ r.sale_badge[0] }}">{{ r.sale_badge[1] }}</span>
+  </a>{% endif %}
+  <div class="body">
+    {% if compact and r.image %}<img class="thumb" src="{{ r.image }}" alt="" loading="lazy">{% endif %}
+    <div class="t">{{ r.name }}</div>
+    <div class="meta">Lot {{ r.lot }} · {{ r.yard_name or r.yard|title }} · {{ (r.road_miles or 0)|round|int }} mi away · {{ '{:,}'.format(r.odometer) if r.odometer else '?' }} mi</div>
+    <div class="badges">
+      {% if compact %}<span class="b {{ r.sale_badge[0] }}">{{ r.sale_badge[1] }}</span>{% endif %}
+      <span class="b {{ r.cond_badge[0] }}">{{ r.cond_badge[1] }}</span>
+      {% if r.damage %}<span class="b fail">{{ r.damage|title }}</span>{% endif %}
+      {% if r.damage2 %}<span class="b muted">{{ r.damage2|title }}</span>{% endif %}
+      <span class="b muted">Sale {{ r.left or r.sale }}</span>
+    </div>
+    {% if compact %}<div class="note">{{ r.reason }}</div>{% else %}
+    <div class="money">
+      <div><b>{{ r.max_bid|money }}</b><span>bid up to</span></div>
+      <div><b>{{ r.current_bid|money }}</b><span>bid now</span></div>
+      <div><b class="{{ 'pos' if (r.profit_at_current or 0) > 0 else 'neg' }}">{{ r.profit_at_current|money }}</b><span>profit at now</span></div>
+      <div><b>{{ r.fast_sale|money }}</b><span>sells fixed</span></div>
+    </div>
+    <div class="note">Repair {{ r.repair|money }} · tow {{ r.transport|money }} · "bid up to" already covers Copart fees and your minimum profit</div>
+    {% endif %}
+    <div class="btns">
+      <a class="btn {{ 'primary' if not compact }}" href="{{ r.url }}" target="_blank" rel="noopener">Open on Copart</a>
+      <button class="btn" data-copy="{{ r.lot }}">Copy lot #</button>
+    </div>
+  </div>
+</div>

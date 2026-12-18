@@ -181,22 +181,26 @@ def goals(request: Request):
 
 
 @app.get("/copart", response_class=HTMLResponse)
-def copart_view(request: Request):
-    """Lots worth a look, by lot number, then the rest of the in-scope GM lots with why they don't qualify.
+def copart_view(request: Request, show: str = "pure"):
+    """Pure sale lots first (what the user buys), then mechanical lots that don't qualify yet, then the rest.
     View only: open a lot on Copart and decide yourself."""
     from trans_scout.copart_scan import lot_row
+    if show not in ("pure", "all"):
+        raise HTTPException(400, "bad filter")
     with db.session() as conn:
         rows = [lot_row(r) for r in db.copart_lots(conn, "scope")]
         last = conn.execute("SELECT finished_at, stats FROM scan_runs WHERE site='copart' AND status='ok' "
                             "ORDER BY id DESC LIMIT 1").fetchone()
+    now_ms = datetime.now().timestamp() * 1000
     for r in rows:
         r["name"] = views.nice_title(f"{r['year']} {r['make']} {r['model']} {r['trim']}")
         r["sale"] = (datetime.fromtimestamp(r["auction_ms"] / 1000).astimezone().strftime("%a %b %-d, %-I:%M %p")
                      if r.get("auction_ms") else "date not set")
+    rows = [views.copart_card(r, now_ms) for r in rows]
     stats = json.loads(last["stats"] or "{}") if last else {}
     return page(request, "copart.html", {
-        "tab": "copart", "matches": [r for r in rows if r["watch"]], "others": [r for r in rows if not r["watch"]],
-        "last": last["finished_at"] if last else None, "total": stats.get("lots")})
+        "tab": "copart", "show": show, **views.copart_sections(rows, pure_only=show == "pure"),
+        "last": last["finished_at"] if last else None, "lots": stats.get("lots")})
 
 
 @app.get("/market", response_class=HTMLResponse)
