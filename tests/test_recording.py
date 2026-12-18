@@ -76,12 +76,12 @@ VAL = ('{"fast_sale": 9000, "repair": 1500, "transport": 34, "selling": 150, "mi
        ' "walk_away": 4616, "target": 2000, "opening": 1400}')
 
 
-def _lead(conn, sid, verified):
+def _lead(conn, sid, verified, val=VAL):
     lid, _ = db.upsert_listing(conn, card(sid, "2012 GMC Yukon SLT", 2800, 2012))
     a = {"trans_failure": "yes", "failures": []}
     if verified is not None:
         a["verified"] = verified
-    conn.execute("UPDATE listings SET is_target=1, valuation=?, analysis=? WHERE id=?", (VAL, json.dumps(a), lid))
+    conn.execute("UPDATE listings SET is_target=1, valuation=?, analysis=? WHERE id=?", (val, json.dumps(a), lid))
     return lid
 
 
@@ -133,3 +133,32 @@ def test_cut_off_bands_carry_to_the_next_scan_today(env):
         db.start_run(conn, "facebook", "x", "{}")                       # still running: no stats yet
         conn.commit()
         assert collect._carried_bands("facebook") == []
+
+
+def test_confirmed_leads_with_no_room_to_buy_stay_quiet(env, monkeypatch):
+    """The 2011 Tahoe: confirmed, but a $100 target leaves nothing to offer. Only real money buzzes the phone."""
+    from trans_scout import scheduler
+    sent = []
+    monkeypatch.setattr(scheduler, "push", lambda title, body, cfg, **kw: sent.append(title) or True)
+    thin = ('{"fast_sale": 3781, "repair": 1000, "transport": 290, "selling": 150, "min_profit": 2000,'
+            ' "walk_away": 330, "target": 100, "opening": 100}')
+    with db.session() as conn:
+        quiet = _lead(conn, "t5", True, thin)
+        _lead(conn, "t6", True)
+    assert scheduler.notify_new_leads(CFG) == 1 and len(sent) == 1
+    with db.session() as conn:
+        assert conn.execute("SELECT notified_at FROM listings WHERE id=?", (quiet,)).fetchone()[0]   # not rechecked
+
+
+def test_sweep_reads_more_than_a_quick_scan(env):
+    cards = [card(f"s{i}", "2016 Chevrolet Silverado 1500 needs transmission", 4000, 2016) for i in range(60)]
+    cards = [c.__class__(**{**c.__dict__, "title": f"{c.title} #{i}"}) for i, c in enumerate(cards)]
+    with db.session() as conn:
+        run = db.start_run(conn, "facebook", "x", "{}")
+    picked, _ = collect.plan_reads("facebook", run, cards, CFG, None, 50)
+    assert len(picked) == 50
+    with db.session() as conn:
+        run2 = db.start_run(conn, "facebook", "x", "{}")
+    fresh = [c.__class__(**{**c.__dict__, "source_id": "n" + c.source_id}) for c in cards]
+    picked, _ = collect.plan_reads("facebook", run2, fresh, CFG)
+    assert len(picked) == CFG["deal_filter"]["max_reads_per_scan"]

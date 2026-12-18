@@ -27,6 +27,7 @@ class CardScore:
     ratio: float | None = None
     profit_at_ask: int | None = None
     fixed_value: int | None = None
+    max_pay: int | None = None        # most we could pay in the best case (cheapest failure, minimum profit)
 
 
 def score_card(*, title: str, price: int | None, road_miles: float | None,
@@ -63,21 +64,24 @@ def score_card(*, title: str, price: int | None, road_miles: float | None,
     if best_walk < floor:
         return CardScore(False, f"can't clear min profit even at a lowball (max pay ${best_walk})", ratio,
                          profit, fixed_value)
-    return CardScore(True, "cheap for its model", ratio, profit, fixed_value)
+    return CardScore(True, "cheap for its model", ratio, profit, fixed_value, best_walk)
 
 
 def priority(*, problem_title: bool, problem_search: bool, ratio: float | None, profit: int | None,
-             cheap_ratio: float, preferred: bool = False) -> tuple:
-    """Sort key for opening cards, best first:
-    3  the title names a problem (by profit at asking),
-    2  the user's preferred vehicles (the ones they make offers on), problem-search hits first, cheapest first,
-    1  surfaced by a problem-keyword search (fuzzy: any Sierra can match "sierra transmission") or cheap,
-    0  the rest; a cheap running truck is the most common wasted read."""
+             cheap_ratio: float, preferred: bool = False, max_pay: int | None = None) -> tuple:
+    """Sort key for opening cards, best first. Tier by how strongly the card points at a failure:
+    3  the title names a problem,
+    2  surfaced by a problem-keyword search, or priced far under a runner,
+    0  the rest (cheap-ish, nothing says it's broken).
+    Within a tier, the biggest upside first: max_pay is the most we could pay and still clear the minimum
+    profit, so a high value means room to buy. Every $3,000+ lead so far had a big max_pay; low-value SUVs
+    came back with $100-900 targets. Preferred vehicles only break ties."""
     r = ratio or 1
+    room = max_pay or 0
     if problem_title:
-        return (3, int(problem_search), profit or 0)
-    if preferred:
-        return (2, int(problem_search), -r)
-    if problem_search or r <= cheap_ratio:
-        return (1, int(problem_search), -r)
-    return (0, 0, -r)
+        tier = 3
+    elif problem_search or r <= cheap_ratio:
+        tier = 2
+    else:
+        tier = 0
+    return (tier, room, int(preferred), int(problem_search), -r)

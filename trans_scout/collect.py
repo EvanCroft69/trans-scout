@@ -74,7 +74,7 @@ def _store(conn, listing: Listing) -> int:
 
 
 def plan_reads(name: str, run_id: int, cards: list[Listing], cfg: Mapping[str, Any],
-               max_reads: int | None = None) -> tuple[list[Listing], dict]:
+               max_reads: int | None = None, reads: int | None = None) -> tuple[list[Listing], dict]:
     """Store every card, score each one with the deal filter, record the decision, pick the best to open."""
     conn = db.connect()
     try:
@@ -116,12 +116,12 @@ def plan_reads(name: str, run_id: int, cards: list[Listing], cfg: Mapping[str, A
                 pri = priority(problem_title=bool(PROBLEM_WORDS.search(card.title)),
                                problem_search=card.source_id in problem_ids, ratio=sc.ratio,
                                profit=sc.profit_at_ask, cheap_ratio=f["cheap_ratio"],
-                               preferred=is_preferred(card.title, card.year, f))
+                               preferred=is_preferred(card.title, card.year, f), max_pay=sc.max_pay)
                 if pri[0] == 0 and (sc.ratio or 1) > f["max_ratio_no_signal"]:
                     continue                                    # priced near a runner, nothing says it's broken
                 scored.append((pri, cid, card))
         scored.sort(key=lambda x: x[0], reverse=True)
-        budget = cfg["deal_filter"]["max_reads_per_scan"]
+        budget = reads or cfg["deal_filter"]["max_reads_per_scan"]
         if max_reads is not None and max_reads < budget:
             log.warning("%s: daily page budget leaves %d reads", name, max_reads)
             budget = max_reads
@@ -129,7 +129,7 @@ def plan_reads(name: str, run_id: int, cards: list[Listing], cfg: Mapping[str, A
         for rank, (profit, cid, card) in enumerate(scored[:budget], 1):
             db.mark_picked(conn, cid, rank)
             picked.append(card)
-            log.info("open #%d: %s $%s (tier %d)", rank, card.title, card.price, profit[0])
+            log.info("open #%d: %s $%s (tier %d, max pay $%s)", rank, card.title, card.price, profit[0], profit[1])
         conn.commit()
         return picked, {"cards": len(cards), "decisions": reasons, "worth_opening": len(scored),
                         "opened": len(picked)}
@@ -219,16 +219,18 @@ async def run_collector(name: str, cfg: Mapping[str, Any], *, read: bool = True,
             log.info("%s: %s", name, "daily full sweep" if sweep else "newest-first scan")
             if sweep and hasattr(collector, "scrolls_left"):
                 collector.scrolls_left = cfg["facebook_safety"].get("max_scrolls_per_sweep", collector.scrolls_left)
+            f = cfg["deal_filter"]
+            reads = f.get("max_reads_per_sweep", f["max_reads_per_scan"]) if sweep else f["max_reads_per_scan"]
             resume = [] if sweep else await asyncio.to_thread(_carried_bands, name)
             if resume:
                 log.info("%s: finishing %d band(s) cut off earlier today", name, len(resume))
             cards = await collector.search(page, on_search, budget=page_budget, sweep=sweep,
-                                           reserve=cfg["deal_filter"]["max_reads_per_scan"], resume=resume)
+                                           reserve=reads, resume=resume)
             stats["cut_off"] = [asdict(s) for s in getattr(collector, "cut_offs", [])]
             max_reads = None
             if page_budget is not None:
                 max_reads = max(0, page_budget - len(plan_searches_done(log_conn, run_id)))
-            picked, plan = await asyncio.to_thread(plan_reads, name, run_id, cards, cfg, max_reads)
+            picked, plan = await asyncio.to_thread(plan_reads, name, run_id, cards, cfg, max_reads, reads)
             stats.update(plan)
             details = await collector.read(page, picked) if read else []
         stats.update(await asyncio.to_thread(store_and_analyze, name, run_id, details, cfg))

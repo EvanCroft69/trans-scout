@@ -53,6 +53,7 @@ min_price = 400             # $1, $100, $123 placeholders are not real prices
 max_road_miles = 400        # ABSOLUTE cap
 assumed_repair = 1500       # worst case before the AI has read the listing
 max_reads_per_scan = 25     # listings opened per scan, best first (still bounded by the daily page budget)
+max_reads_per_sweep = 50     # the daily sweep surfaces ~100 strong candidates; later scans only a few
 scam_ratio = 0.15           # newer trucks (scam_min_year+) asking under 15% of value are almost always scams
 scam_min_year = 2012        #   or down-payment ads ("2018 Suburban LTZ $1,000")
 # Open order: problem words in the title > surfaced by a problem-keyword search > cheap (<= cheap_ratio) > rest
@@ -198,6 +199,9 @@ opener_max_pct_of_cap = 0.80     # ...but keep the opener at most this share of 
 # Unanswered follow-ups (messaging.followup_days) each raise one ladder step; they share max_counters.
 min_photos_graded = 1       # no offer until the AI graded at least this many photos
 min_confidence = 0.5        # no offer when the AI is less sure than this that something failed
+
+[alerts]
+min_target = 500             # no phone alert when the most we'd aim to pay is under this (nothing to offer)
 
 [app]
 featured_min_profit = 3000   # Top deals: confirmed leads that clear at least this much bought at target

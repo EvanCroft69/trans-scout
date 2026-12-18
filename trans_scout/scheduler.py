@@ -22,6 +22,15 @@ def is_hot(row: Any) -> bool:
     return v["fast_sale"] - v["repair"] - v["transport"] - v["selling"] - row["price"] >= v["min_profit"]
 
 
+def worth_alert(v: Mapping[str, Any], cfg: Mapping[str, Any]) -> bool:
+    """A confirmed lead buzzes the phone only with real room: a target we'd actually offer, and Top-deal profit
+    bought at that target."""
+    if not v or v.get("target", 0) < cfg["alerts"]["min_target"]:
+        return False
+    profit = v["fast_sale"] - v["repair"] - v["transport"] - v["selling"] - v["target"]
+    return profit >= cfg["app"]["featured_min_profit"]
+
+
 def failure_label(a: Mapping[str, Any]) -> str:
     """Plain words for what failed, for the alert text."""
     parts = []
@@ -70,6 +79,9 @@ def notify_new_leads(cfg: Mapping[str, Any]) -> int:
         for row in db.unnotified_targets(conn):
             v = json.loads(row["valuation"] or "{}")
             hot = is_hot(row)
+            if not hot and not worth_alert(v, cfg):
+                db.mark_notified(conn, row["id"])     # stays in the app; a price drop makes it new again
+                continue
             failure = failure_label(json.loads(row["analysis"] or "{}"))
             ok = push(f"{'HOT ' if hot else ''}Lead: {row['title']}",
                       f"Asking ${row['price']:,} · offer ${v.get('opening', 0):,} → target ${v.get('target', 0):,} "

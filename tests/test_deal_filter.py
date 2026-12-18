@@ -68,12 +68,25 @@ def test_out_of_scope_card_skipped():
 
 def test_priority_tiers():
     from trans_scout.pricing.deal_filter import priority
-    title = priority(problem_title=True, problem_search=False, ratio=0.5, profit=1000, cheap_ratio=0.35)
-    search = priority(problem_title=False, problem_search=True, ratio=0.2, profit=9000, cheap_ratio=0.35)
-    cheap = priority(problem_title=False, problem_search=False, ratio=0.2, profit=9000, cheap_ratio=0.35)
-    cheaper = priority(problem_title=False, problem_search=False, ratio=0.1, profit=100, cheap_ratio=0.35)
-    plain = priority(problem_title=False, problem_search=False, ratio=0.5, profit=9000, cheap_ratio=0.35)
-    assert title > search > cheaper > cheap > plain
+    title = priority(problem_title=True, problem_search=False, ratio=0.5, profit=1000, cheap_ratio=0.35, max_pay=600)
+    search = priority(problem_title=False, problem_search=True, ratio=0.2, profit=9000, cheap_ratio=0.35, max_pay=4000)
+    cheap = priority(problem_title=False, problem_search=False, ratio=0.2, profit=9000, cheap_ratio=0.35, max_pay=900)
+    plain = priority(problem_title=False, problem_search=False, ratio=0.5, profit=9000, cheap_ratio=0.35, max_pay=6000)
+    assert title > search > cheap > plain
+
+
+def test_bigger_upside_read_first_within_a_tier():
+    """Every $3,000+ lead so far was a vehicle worth $6,500+ fixed; a $4,000 Tahoe can't leave room to buy."""
+    from trans_scout.pricing.deal_filter import priority
+    k2xx = priority(problem_title=False, problem_search=True, ratio=0.6, profit=0, cheap_ratio=0.35, max_pay=3500)
+    gmt900 = priority(problem_title=False, problem_search=True, ratio=0.3, profit=0, cheap_ratio=0.35, max_pay=700)
+    assert k2xx > gmt900
+
+
+def test_score_card_reports_the_most_we_could_pay():
+    r = score_card(title="2016 Chevrolet Silverado 1500", price=6000, road_miles=50, fixed_value=11000, cfg=CFG,
+                   year=2016, cheapest_repair=1000)
+    assert r.ok and r.max_pay is not None and 6000 < r.max_pay < 7000      # 11,000 - 1,000 repair - fuel - selling - 3,300 profit
 
 
 def test_problem_title_opened_at_any_ask():
@@ -82,15 +95,15 @@ def test_problem_title_opened_at_any_ask():
     assert r.ok                                     # 62% of value, still worth a lowball
 
 
-def test_preferred_suvs_read_before_plain_cards():
+def test_preferred_suvs_only_break_ties():
     from trans_scout.collect import is_preferred
     from trans_scout.pricing.deal_filter import priority
     f = CFG["deal_filter"]
     assert is_preferred("2009 Chevrolet tahoe LTZ Sport Utility 4D", 2009, f)
-    assert is_preferred("2011 GMC yukon xl 1500 Denali", 2011, f)
     assert not is_preferred("2009 Chevrolet silverado 1500", 2009, f)
-    assert not is_preferred("2003 Chevrolet tahoe", 2003, f)
-    pref = priority(problem_title=False, problem_search=False, ratio=0.8, profit=500, cheap_ratio=0.35, preferred=True)
-    plain = priority(problem_title=False, problem_search=False, ratio=0.5, profit=900, cheap_ratio=0.35)
-    named = priority(problem_title=True, problem_search=False, ratio=0.9, profit=0, cheap_ratio=0.35)
-    assert named > pref > plain
+    pref = priority(problem_title=False, problem_search=False, ratio=0.5, profit=0, cheap_ratio=0.35, max_pay=800,
+                    preferred=True)
+    same = priority(problem_title=False, problem_search=False, ratio=0.5, profit=0, cheap_ratio=0.35, max_pay=800)
+    richer = priority(problem_title=False, problem_search=False, ratio=0.5, profit=0, cheap_ratio=0.35, max_pay=3000)
+    named = priority(problem_title=True, problem_search=False, ratio=0.9, profit=0, cheap_ratio=0.35, max_pay=500)
+    assert named > richer > pref > same
