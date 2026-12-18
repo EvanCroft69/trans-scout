@@ -51,7 +51,8 @@ def score_card(*, title: str, price: int | None, road_miles: float | None,
     profit = round(fixed_value - f["assumed_repair"] - transport_cost(miles, cfg) - cfg["selling"]["cost"] - price)
     if reposts > 1:
         return CardScore(False, f"same title+price posted {reposts}x (likely scam)", ratio, profit, fixed_value)
-    if year and year >= f["scam_min_year"] and ratio < f["scam_ratio"]:
+    if ratio < f["scam_ratio"] and ((year and year >= f["scam_min_year"])
+                                    or fixed_value >= f.get("scam_min_value", 10**9)):
         return CardScore(False, f"too cheap to be real ({ratio:.0%} of value, likely scam)", ratio, profit, fixed_value)
     if ratio > f["max_price_ratio"] and not problem_title:        # a named problem is worth a lowball at any ask
         return CardScore(False, f"priced like a runner ({ratio:.0%} of value)", ratio, profit, fixed_value)

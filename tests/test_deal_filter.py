@@ -38,6 +38,9 @@ def test_scams_skipped():
     old = score_card(title="2001 Chevrolet Tahoe", price=500, road_miles=50, fixed_value=4000, cfg=CFG, year=2001,
                      cheapest_repair=600)
     assert old.ok                                   # cheap old trucks are real
+    vette = score_card(title="2002 Chevrolet corvette Hard Top 2D", price=450, road_miles=50, fixed_value=9000,
+                       cfg=CFG, year=2002, cheapest_repair=600)
+    assert not vette.ok and "too cheap" in vette.reason     # a valuable car at 5% of value is parts or a scam
     dup = score_card(title="2015 Chevrolet tahoe LT", price=2520, road_miles=50, fixed_value=13000, cfg=CFG,
                      year=2015, reposts=3)
     assert not dup.ok and "posted 3x" in dup.reason

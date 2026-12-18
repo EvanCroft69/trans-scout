@@ -56,6 +56,8 @@ max_reads_per_scan = 25     # listings opened per scan, best first (still bounde
 max_reads_per_sweep = 50     # the daily sweep surfaces ~100 strong candidates; later scans only a few
 scam_ratio = 0.15           # newer trucks (scam_min_year+) asking under 15% of value are almost always scams
 scam_min_year = 2012        #   or down-payment ads ("2018 Suburban LTZ $1,000")
+scam_min_value = 6000       # any year: a vehicle worth $6,000+ fixed asking under scam_ratio is parts or a scam
+                            #   (2026-12-17: of 15 past reads under 15%, none was a real failure; $450 Corvettes)
 # Open order: problem words in the title > surfaced by a problem-keyword search > cheap (<= cheap_ratio) > rest
 lowball_floor_pct = 0.30    # deepest lowball a seller plausibly takes; cards that can't profit even there are skipped
 cheap_ratio = 0.35          # asking under 35% of fixed value with no other signal: worth a look
