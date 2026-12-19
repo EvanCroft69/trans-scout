@@ -94,6 +94,29 @@ def notify_new_leads(cfg: Mapping[str, Any]) -> int:
     return sent
 
 
+def notify_new_vans(cfg: Mapping[str, Any]) -> int:
+    """Push each new Sprinter van asking sprinter.push_max or less (once per listing). Pricier ones only show
+    on the Vans tab."""
+    from trans_scout import sprinter
+    s, sent = cfg["sprinter"], 0
+    with db.session() as conn:
+        for row in db.sprinter_rows(conn, s["max_ask"]):
+            if row["notified_at"] or not sprinter.is_sprinter(row["title"], row["year"]):
+                continue
+            if row["road_miles"] is not None and row["road_miles"] > cfg["deal_filter"]["max_road_miles"]:
+                continue
+            if row["price"] > s["push_max"]:
+                db.mark_notified(conn, row["id"])
+                continue
+            notes = ", ".join(label for _, label in sprinter.conditions(f"{row['title']}\n{row['description'] or ''}"))
+            if not push(f"Sprinter: {row['title']}", f"Asking ${row['price']:,} · {row['location'] or ''}"
+                        + (f" · {notes}" if notes else ""), cfg, path="/vans"):
+                continue
+            db.mark_notified(conn, row["id"])
+            sent += 1
+    return sent
+
+
 async def run_forever(cfg: Mapping[str, Any]) -> None:
     """Facebook only (KSL parked). Every scan is gated by trans_scout.safety: hours, daily scan and page-view
     caps, warm-up week, and escalating backoff after any block or quiet throttling."""

@@ -128,3 +128,20 @@ def test_copart_page_defaults_to_pure_sale(client):
     assert r.status_code == 200 and "75485246" in r.text and "Pure sale" in r.text and "$1,150" in r.text
     assert ">111<" not in r.text and "1 more with reserve met" in r.text
     assert "111" in client.get("/copart?show=all").text
+
+
+def test_vans_tab_shows_cheap_sprinters_with_condition(client):
+    with db.session() as conn:
+        for i, (title, year, price, desc) in enumerate([
+                ("2006 Dodge Sprinter 2500 high roof", 2006, 900, "No engine, motor was pulled. Clean title"),
+                ("2012 Mercedes-Benz Sprinter 2500", 2012, 2200, "Engine is blown"),
+                ("2015 Mercedes-Benz Sprinter 2500", 2015, 15000, "Runs great"),
+                ("Sprinter seats", None, 300, "")]):
+            conn.execute("INSERT INTO listings (source, source_id, url, title, price, year, description, active, "
+                         "first_seen, last_seen) VALUES ('facebook', ?, 'https://www.facebook.com/x', ?, ?, ?, ?, 1, "
+                         "'2026-12-18T00:00:00+00:00', '2026-12-18T00:00:00+00:00')", (f"v{i}", title, price, year, desc))
+    r = client.get("/vans")
+    assert r.status_code == 200
+    assert "Dodge Sprinter" in r.text and "No engine" in r.text and "Bad engine" in r.text
+    assert "At or under $1,000" in r.text and "Over $1,000" in r.text
+    assert "$15,000" not in r.text and "Sprinter seats" not in r.text

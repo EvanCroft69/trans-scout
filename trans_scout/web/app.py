@@ -203,6 +203,19 @@ def copart_view(request: Request, show: str = "pure"):
         "last": last["finished_at"] if last else None, "lots": stats.get("lots")})
 
 
+@app.get("/vans", response_class=HTMLResponse)
+def vans_view(request: Request):
+    """Sprinter vans (Mercedes, Dodge, Freightliner) as ~$1,000 project vans, engine or not. Find only: no offers."""
+    from trans_scout import sprinter
+    s = settings()["sprinter"]
+    with db.session() as conn:
+        rows = [r for r in db.sprinter_rows(conn, s["max_ask"]) if sprinter.is_sprinter(r["title"], r["year"])
+                and (r["road_miles"] is None or r["road_miles"] <= settings()["deal_filter"]["max_road_miles"])]
+    cards = [views.van_card(r, s["target_buy"]) for r in rows]
+    return page(request, "vans.html", {"tab": "vans", "sections": views.van_sections(cards, s["target_buy"]),
+                                       "total": len(cards), "target": s["target_buy"], "max_ask": s["max_ask"]})
+
+
 @app.get("/market", response_class=HTMLResponse)
 def market_view(request: Request):
     with db.session() as conn:

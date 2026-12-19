@@ -260,3 +260,31 @@ def copart_card(r: dict[str, Any], now_ms: float) -> dict[str, Any]:
                     if x).strip()
     return {**r, "yard_name": yard, "name": name, "cond_badge": cond_badge, "sale_badge": sale_badge, "left": left,
             "photo": image.replace("_thb.", "_ful.") if image.endswith("_thb.jpg") else image}
+
+
+# ---------------- Vans tab (Sprinter project vans) ----------------
+_COND_TONE = {"no_engine": "warn", "engine_bad": "fail", "trans_bad": "fail", "runs": "good", "no_title": "fail"}
+
+
+def van_card(row: Any, target: int) -> dict[str, Any]:
+    """A Sprinter listing for the Vans tab: price against the ~$1,000 goal and what the ad says about it."""
+    from trans_scout import sprinter
+    urls = photos.real(json.loads(row["photos"] or "[]"))
+    text = f"{row['title']}\n{row['description'] or ''}"
+    return {
+        "id": row["id"], "title": nice_title(row["title"]), "price": row["price"],
+        "url": row["url"] if str(row["url"]).startswith(("https://", "http://")) else "#",
+        "location": row["location"], "mileage": row["mileage"],
+        "miles": round(row["road_miles"]) if row["road_miles"] is not None else None,
+        "photo": f"/photo/{row['id']}/0" if urls else None,
+        "conditions": [(label, _COND_TONE[k]) for k, label in sprinter.conditions(text)],
+        "read": bool(row["description"]), "summary": (row["description"] or "")[:220],
+        "over": max(0, (row["price"] or 0) - target), "first_seen": row["first_seen"],
+    }
+
+
+def van_sections(cards: list[dict[str, Any]], target: int) -> list[dict[str, Any]]:
+    at = sorted((c for c in cards if (c["price"] or 0) <= target), key=lambda c: c["price"] or 0)
+    over = sorted((c for c in cards if (c["price"] or 0) > target), key=lambda c: c["price"] or 0)
+    return [s for s in ({"label": f"At or under ${target:,}", "cards": at},
+                        {"label": f"Over ${target:,}, offer around ${target:,}", "cards": over}) if s["cards"]]

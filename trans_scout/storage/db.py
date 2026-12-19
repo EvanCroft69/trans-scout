@@ -584,3 +584,9 @@ def copart_lots(conn: sqlite3.Connection, show: str = "watch") -> list[sqlite3.R
     where = {"watch": "active=1 AND watch=1", "scope": "active=1 AND in_scope=1", "all": "active=1"}[show]
     return conn.execute(f"SELECT * FROM copart_lots WHERE {where} ORDER BY watch DESC, "
                         "json_extract(data, '$.auction_ms') IS NULL, json_extract(data, '$.auction_ms')").fetchall()
+
+
+def sprinter_rows(conn: sqlite3.Connection, max_ask: int) -> list[sqlite3.Row]:
+    """Active Sprinter van listings asking up to max_ask (Vans tab). The title filter is refined in Python."""
+    return conn.execute("SELECT * FROM listings WHERE active=1 AND year IS NOT NULL AND price IS NOT NULL "
+                        "AND price <= ? AND lower(title) LIKE '%sprinter%' ORDER BY price", (max_ask,)).fetchall()

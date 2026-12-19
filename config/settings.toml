@@ -202,6 +202,12 @@ opener_max_pct_of_cap = 0.80     # ...but keep the opener at most this share of 
 min_photos_graded = 1       # no offer until the AI graded at least this many photos
 min_confidence = 0.5        # no offer when the AI is less sure than this that something failed
 
+[sprinter]                  # Sprinter vans (Mercedes/Dodge/Freightliner) as ~$1,000 project vans; Vans tab
+target_buy = 1000           # what the user wants to pay; engine or no engine
+max_ask = 2500              # listings asking up to this are read and shown (room to talk them down to ~$1,000)
+min_price = 200             # under this is a placeholder price
+push_max = 1500             # phone alert for a new van asking this or less
+
 [alerts]
 min_target = 500             # no phone alert when the most we'd aim to pay is under this (nothing to offer)
 

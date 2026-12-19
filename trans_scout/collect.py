@@ -16,7 +16,7 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Any, Mapping
 
-from trans_scout import geo, market, photos, pipeline
+from trans_scout import geo, market, photos, pipeline, sprinter
 from trans_scout.analysis import fitment as fit
 from trans_scout.collectors.base import BotCheck, browser, first_page
 from trans_scout.collectors.facebook import is_candidate
@@ -90,6 +90,17 @@ def plan_reads(name: str, run_id: int, cards: list[Listing], cfg: Mapping[str, A
             lid = _store(conn, card)
             row = db.get_listing(conn, lid)
             miles = pipeline.miles_for(row, cfg)
+            if sprinter.is_sprinter(card.title, card.year):         # Vans tab: its own rule, no repair math
+                ok, why = sprinter.decide(card.price, miles, cfg)
+                decision, reason = ("skip", "already read at this price") if already_read else \
+                    (("open" if ok else "skip"), why)
+                reasons[reason.split(" (")[0]] = reasons.get(reason.split(" (")[0], 0) + 1
+                cid = db.log_card(conn, run_id, lid, price=card.price, year=card.year, model="sprinter",
+                                  fixed_value=None, comps=0, ratio=None, profit_at_ask=None, road_miles=miles,
+                                  decision=decision, reason=reason)
+                if decision == "open":
+                    scored.append((sprinter.priority(card.price), cid, card))
+                continue
             fam = match_family(card.title, card.year)
             if fam is not None:                                 # "Other deals": its own values and parts costs
                 value, comps = values.family_value(fam, card.title, card.year, card.mileage)
@@ -129,7 +140,8 @@ def plan_reads(name: str, run_id: int, cards: list[Listing], cfg: Mapping[str, A
         for rank, (profit, cid, card) in enumerate(scored[:budget], 1):
             db.mark_picked(conn, cid, rank)
             picked.append(card)
-            log.info("open #%d: %s $%s (tier %d, max pay $%s)", rank, card.title, card.price, profit[0], profit[1])
+            log.info("open #%d: %s $%s (%s)", rank, card.title, card.price,
+                     "sprinter" if profit[0] == 9 else f"tier {profit[0]}, max pay ${profit[1]}")
         conn.commit()
         return picked, {"cards": len(cards), "decisions": reasons, "worth_opening": len(scored),
                         "opened": len(picked)}
@@ -187,8 +199,8 @@ def _carried_bands(name: str) -> list:
 
 
 def _notify(cfg: Mapping[str, Any]) -> int:
-    from trans_scout.scheduler import notify_new_leads
-    return notify_new_leads(cfg)
+    from trans_scout.scheduler import notify_new_leads, notify_new_vans
+    return notify_new_leads(cfg) + notify_new_vans(cfg)
 
 
 def _finish(run_id: int, name: str, status: str, stats: dict) -> None:

@@ -23,6 +23,8 @@ from trans_scout.analysis.fitment import normalize_model
 from trans_scout.families import load as load_families, match as match_family
 from trans_scout.collectors.base import BotCheck, pause
 from trans_scout.models import Listing, Source
+from trans_scout.config import settings as _settings
+from trans_scout.sprinter import is_sprinter
 
 log = logging.getLogger(__name__)
 BASE = "https://www.facebook.com"
@@ -106,6 +108,12 @@ GENERAL_QUERIES = ("silverado needs transmission", "tahoe needs transmission", "
 GENERAL_SEARCHES = tuple(Search("general", q, max_price=12000, sort="creation_time_descend", scrolls=3)
                          for q in GENERAL_QUERIES + _FAMILIES.keywords)
 
+# Sprinter vans (Vans tab): Facebook's search covers the Mercedes, Dodge and Freightliner badges at once, and finds
+# vans posted outside the Vehicles category. Every scan, newest first, under settings [sprinter] max_ask.
+SPRINTER_QUERIES = ("sprinter", "sprinter van", "sprinter no engine", "sprinter blown engine")
+SPRINTER_SEARCHES = tuple(Search("general", q, max_price=_settings()["sprinter"]["max_ask"],
+                                 sort="creation_time_descend", scrolls=3) for q in SPRINTER_QUERIES)
+
 
 # Later scans of the day: every deal band newest first, one page. A full cheapest-first sweep runs once a day;
 # in between, anything new in the band shows up at the top of its newest-first page.
@@ -117,9 +125,9 @@ def plan_searches(sweep: bool = False) -> list[Search]:
     """sweep (first scan of the day): every deal band cheapest first, paged to its top price, then keywords and
     the market samples. Otherwise: every band newest first plus the keywords."""
     if sweep:
-        return (list(DEAL_SEARCHES) + list(FAMILY_SEARCHES) + list(GENERAL_SEARCHES) + list(MARKET_SEARCHES)
-                + list(FAMILY_MARKET_SEARCHES))
-    return list(FRESH_SEARCHES) + list(GENERAL_SEARCHES)
+        return (list(DEAL_SEARCHES) + list(FAMILY_SEARCHES) + list(GENERAL_SEARCHES) + list(SPRINTER_SEARCHES)
+                + list(MARKET_SEARCHES) + list(FAMILY_MARKET_SEARCHES))
+    return list(FRESH_SEARCHES) + list(GENERAL_SEARCHES) + list(SPRINTER_SEARCHES)
 
 
 REAL_CAP = 60          # Facebook loads ~85-100 cards per search; a page this full means the band continues past it
@@ -234,6 +242,8 @@ YEAR_RANGE = re.compile(r"(?:19|20)\d\d\s*[-–]\s*(?:19|20)?\d\d")
 
 def is_candidate(card: Listing) -> bool:
     """Whole vehicles of a model we buy; parts ads and other makes are skipped before any detail view."""
+    if is_sprinter(card.title, card.year):
+        return True
     if card.year is None or (normalize_model(card.title) is None and match_family(card.title, card.year) is None):
         return False
     return not (PARTS_WORDS.search(card.title) or YEAR_RANGE.search(card.title))

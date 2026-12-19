@@ -1,0 +1,26 @@
+{% extends "base.html" %}{% block body %}
+<p class="count">Sprinter vans (Mercedes, Dodge, Freightliner) within 400 road miles, asking up to {{ max_ask|money }}.
+Goal: buy around {{ target|money }}, engine or no engine. The bot only finds them; no offers are sent.</p>
+{% if not total %}<p class="empty">No Sprinter in range yet. The bot searches for them on every scan.</p>{% endif %}
+{% for sec in sections %}
+<h2 class="sec">{{ sec.label }} <span class="muted">{{ sec.cards|length }}</span></h2>
+{% for c in sec.cards %}
+<div class="card">
+  <a class="hero" href="{{ c.url }}" target="_blank" rel="noopener">
+    {% if c.photo %}<img src="{{ c.photo }}" alt="" loading="lazy">{% endif %}
+    <span class="price-tag">{{ c.price|money }}</span>
+  </a>
+  <div class="body">
+    <div class="t">{{ c.title }}</div>
+    <div class="meta">{{ c.location or '?' }}{% if c.miles is not none %} · {{ c.miles }} mi away{% endif %} · {{ '{:,}'.format(c.mileage) if c.mileage else '?' }} mi · found {{ c.first_seen|when }}</div>
+    <div class="badges">
+      {% for label, tone in c.conditions %}<span class="b {{ tone }}">{{ label }}</span>{% endfor %}
+      {% if not c.read %}<span class="b muted">Ad not read yet</span>{% elif not c.conditions %}<span class="b muted">Ad doesn't say</span>{% endif %}
+      {% if c.over %}<span class="b info">{{ c.over|money }} over goal</span>{% endif %}
+    </div>
+    {% if c.summary %}<div class="note">{{ c.summary }}{% if c.summary|length >= 220 %}…{% endif %}</div>{% endif %}
+    <div class="btns"><a class="btn primary" href="{{ c.url }}" target="_blank" rel="noopener">Open on Facebook</a></div>
+  </div>
+</div>
+{% endfor %}{% endfor %}
+{% endblock %}
