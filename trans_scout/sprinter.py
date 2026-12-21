@@ -11,6 +11,15 @@ SPRINTER = re.compile(r"\bsprinter\b", re.I)
 NOT_A_VAN = re.compile(r"\b(seats?|wheels?|rims?|tires?|bumper|mirror|headlights?|rack|ladder|part(s|ing)?|"
                        r"door|hood|transmission only|engine only|motor only|turbo|injectors?|bike|stroller)\b", re.I)
 
+# Ads whose text shows they are not a van for sale: a part priced as new, or a job posting.
+JUNK_AD = re.compile(r"\b(retails? for|brand new|has all (the )?hardware|busco|chofer|cdl|hiring|"
+                     r"driver (wanted|needed)|now hiring|job)\b", re.I)
+
+
+def is_junk(description: str | None) -> bool:
+    return bool(description) and bool(JUNK_AD.search(description))
+
+
 # Condition words a seller writes, in the order the app shows them. Only what the ad says; nothing is guessed.
 CONDITIONS: tuple[tuple[str, str, re.Pattern], ...] = (
     ("no_engine", "No engine", re.compile(r"\b(no|without|w/o|missing( the)?|pulled( the)?) (engine|motor)\b|"

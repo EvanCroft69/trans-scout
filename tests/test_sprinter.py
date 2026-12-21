@@ -35,3 +35,11 @@ def test_vans_are_read_before_failure_leads_cheapest_first():
     assert sprinter.priority(2000) > lead
     assert sprinter.priority(800) > sprinter.priority(2000)
 
+
+
+def test_junk_ads_dropped():
+    from trans_scout.sprinter import is_junk
+    assert is_junk("Brand New Has all Hardware Retails for 1,800")
+    assert is_junk("Busco chofer CDL binacional")
+    assert not is_junk("2008 Sprinter that needs some work. Needs a new turbo.")
+    assert not is_junk(None)

@@ -101,7 +101,7 @@ def notify_new_vans(cfg: Mapping[str, Any]) -> int:
     s, sent = cfg["sprinter"], 0
     with db.session() as conn:
         for row in db.sprinter_rows(conn, s["max_ask"]):
-            if row["notified_at"] or not sprinter.is_sprinter(row["title"], row["year"]):
+            if row["notified_at"] or not sprinter.is_sprinter(row["title"], row["year"]) or sprinter.is_junk(row["description"]):
                 continue
             if row["road_miles"] is not None and row["road_miles"] > cfg["deal_filter"]["max_road_miles"]:
                 continue

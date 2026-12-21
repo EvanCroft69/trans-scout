@@ -209,7 +209,7 @@ def vans_view(request: Request):
     from trans_scout import sprinter
     s = settings()["sprinter"]
     with db.session() as conn:
-        rows = [r for r in db.sprinter_rows(conn, s["max_ask"]) if sprinter.is_sprinter(r["title"], r["year"])
+        rows = [r for r in db.sprinter_rows(conn, s["max_ask"]) if sprinter.is_sprinter(r["title"], r["year"]) and not sprinter.is_junk(r["description"])
                 and (r["road_miles"] is None or r["road_miles"] <= settings()["deal_filter"]["max_road_miles"])]
     cards = [views.van_card(r, s["target_buy"]) for r in rows]
     return page(request, "vans.html", {"tab": "vans", "sections": views.van_sections(cards, s["target_buy"]),
