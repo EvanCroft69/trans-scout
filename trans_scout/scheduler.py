@@ -117,6 +117,32 @@ def notify_new_vans(cfg: Mapping[str, Any]) -> int:
     return sent
 
 
+def notify_new_haulers(cfg: Mapping[str, Any]) -> int:
+    """Push each new car hauler that fits a Suburban and asks hauler.push_max or less (once per listing). The rest
+    only show on the Haulers tab."""
+    from trans_scout import hauler
+    h, sent = cfg["hauler"], 0
+    with db.session() as conn:
+        for row in db.hauler_rows(conn, h["max_ask"]):
+            if row["notified_at"] or not row["description"] or not hauler.is_hauler(row["title"]) \
+                    or hauler.is_junk(row["description"]):
+                continue                                # wait until the ad is read
+            if row["road_miles"] is not None and row["road_miles"] > h["max_road_miles"]:
+                continue
+            text = f"{row['title']}\n{row['description']}"
+            verdict, why = hauler.fit(text, cfg)
+            if verdict != "fits" or row["price"] > h["push_max"]:
+                db.mark_notified(conn, row["id"])
+                continue
+            notes = ", ".join(label for _, label, _ in hauler.features(text))
+            if not push(f"Car hauler: {row['title']}", f"Asking ${row['price']:,} · {why} · {row['location'] or ''}"
+                        + (f" · {notes}" if notes else ""), cfg, path="/haulers"):
+                continue
+            db.mark_notified(conn, row["id"])
+            sent += 1
+    return sent
+
+
 async def run_forever(cfg: Mapping[str, Any]) -> None:
     """Facebook only (KSL parked). Every scan is gated by trans_scout.safety: hours, daily scan and page-view
     caps, warm-up week, and escalating backoff after any block or quiet throttling."""

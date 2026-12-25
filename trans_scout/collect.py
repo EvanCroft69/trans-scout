@@ -16,7 +16,7 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Any, Mapping
 
-from trans_scout import geo, market, photos, pipeline, sprinter
+from trans_scout import geo, hauler, market, photos, pipeline, sprinter
 from trans_scout.analysis import fitment as fit
 from trans_scout.collectors.base import BotCheck, browser, first_page
 from trans_scout.collectors.facebook import is_candidate
@@ -85,6 +85,7 @@ def plan_reads(name: str, run_id: int, cards: list[Listing], cfg: Mapping[str, A
         f = cfg["deal_filter"]
         problem_ids = db.problem_search_ids(conn, run_id)       # cards a problem-keyword search surfaced
         reasons: dict[str, int] = {}
+        haulers: list[tuple[tuple, int, Listing]] = []         # capped below so failure leads keep their reads
         for card in cards:
             already_read = db.known_price(conn, name, card.source_id) == card.price
             lid = _store(conn, card)
@@ -100,6 +101,17 @@ def plan_reads(name: str, run_id: int, cards: list[Listing], cfg: Mapping[str, A
                                   decision=decision, reason=reason)
                 if decision == "open":
                     scored.append((sprinter.priority(card.price), cid, card))
+                continue
+            if hauler.is_hauler(card.title):                    # Haulers tab: its own rule, no repair math
+                ok, why = hauler.decide(card.title, card.price, miles, cfg)
+                decision, reason = ("skip", "already read at this price") if already_read else \
+                    (("open" if ok else "skip"), why)
+                reasons[reason.split(" (")[0]] = reasons.get(reason.split(" (")[0], 0) + 1
+                cid = db.log_card(conn, run_id, lid, price=card.price, year=card.year, model="hauler",
+                                  fixed_value=None, comps=0, ratio=None, profit_at_ask=None, road_miles=miles,
+                                  decision=decision, reason=reason)
+                if decision == "open":
+                    haulers.append((hauler.priority(card.price), cid, card))
                 continue
             fam = match_family(card.title, card.year)
             if fam is not None:                                 # "Other deals": its own values and parts costs
@@ -131,6 +143,8 @@ def plan_reads(name: str, run_id: int, cards: list[Listing], cfg: Mapping[str, A
                 if pri[0] == 0 and (sc.ratio or 1) > f["max_ratio_no_signal"]:
                     continue                                    # priced near a runner, nothing says it's broken
                 scored.append((pri, cid, card))
+        haulers.sort(key=lambda x: x[0], reverse=True)
+        scored += haulers[:cfg["hauler"]["max_reads_per_scan"]]
         scored.sort(key=lambda x: x[0], reverse=True)
         budget = reads or cfg["deal_filter"]["max_reads_per_scan"]
         if max_reads is not None and max_reads < budget:
@@ -141,7 +155,7 @@ def plan_reads(name: str, run_id: int, cards: list[Listing], cfg: Mapping[str, A
             db.mark_picked(conn, cid, rank)
             picked.append(card)
             log.info("open #%d: %s $%s (%s)", rank, card.title, card.price,
-                     "sprinter" if profit[0] == 9 else f"tier {profit[0]}, max pay ${profit[1]}")
+                     {9: "sprinter", 8: "hauler"}.get(profit[0]) or f"tier {profit[0]}, max pay ${profit[1]}")
         conn.commit()
         return picked, {"cards": len(cards), "decisions": reasons, "worth_opening": len(scored),
                         "opened": len(picked)}
@@ -199,8 +213,8 @@ def _carried_bands(name: str) -> list:
 
 
 def _notify(cfg: Mapping[str, Any]) -> int:
-    from trans_scout.scheduler import notify_new_leads, notify_new_vans
-    return notify_new_leads(cfg) + notify_new_vans(cfg)
+    from trans_scout.scheduler import notify_new_haulers, notify_new_leads, notify_new_vans
+    return notify_new_leads(cfg) + notify_new_vans(cfg) + notify_new_haulers(cfg)
 
 
 def _finish(run_id: int, name: str, status: str, stats: dict) -> None:

@@ -4,7 +4,7 @@ from __future__ import annotations
 import json
 import re
 from datetime import datetime, timezone
-from typing import Any
+from typing import Any, Mapping
 
 from trans_scout import families as fam_mod
 from trans_scout import photos
@@ -260,6 +260,34 @@ def copart_card(r: dict[str, Any], now_ms: float) -> dict[str, Any]:
                     if x).strip()
     return {**r, "yard_name": yard, "name": name, "cond_badge": cond_badge, "sale_badge": sale_badge, "left": left,
             "photo": image.replace("_thb.", "_ful.") if image.endswith("_thb.jpg") else image}
+
+
+# ---------------- Haulers tab (car haulers big enough for a Suburban) ----------------
+def hauler_card(row: Any, cfg: Mapping[str, Any]) -> dict[str, Any]:
+    """A trailer listing for the Haulers tab: size and rating read from the ad, fit for a Suburban, price."""
+    from trans_scout import hauler
+    urls = photos.real(json.loads(row["photos"] or "[]"))
+    text = f"{row['title']}\n{row['description'] or ''}"
+    verdict, why = hauler.fit(text, cfg)
+    good = cfg["hauler"]["good_price"]
+    return {
+        "id": row["id"], "title": nice_title(row["title"]), "price": row["price"],
+        "url": row["url"] if str(row["url"]).startswith(("https://", "http://")) else "#",
+        "location": row["location"], "miles": round(row["road_miles"]) if row["road_miles"] is not None else None,
+        "photo": f"/photo/{row['id']}/0" if urls else None,
+        "deck": hauler.deck_ft(text), "gvwr": hauler.gvwr(text), "verdict": verdict, "why": why,
+        "features": [(label, tone) for _, label, tone in hauler.features(text)],
+        "good_price": (row["price"] or 0) <= good, "over": max(0, (row["price"] or 0) - good),
+        "read": bool(row["description"]), "summary": (row["description"] or "")[:220],
+        "first_seen": row["first_seen"],
+    }
+
+
+def hauler_sections(cards: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    by = lambda v: sorted((c for c in cards if c["verdict"] == v), key=lambda c: c["price"] or 0)  # noqa: E731
+    return [s for s in ({"key": "fits", "label": "Fits a Suburban", "cards": by("fits")},
+                        {"key": "check", "label": "Check the size and rating", "cards": by("check")},
+                        {"key": "small", "label": "Too small for a Suburban", "cards": by("small")}) if s["cards"]]
 
 
 # ---------------- Vans tab (Sprinter project vans) ----------------

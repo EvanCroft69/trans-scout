@@ -216,6 +216,21 @@ def vans_view(request: Request):
                                        "total": len(cards), "target": s["target_buy"], "max_ask": s["max_ask"]})
 
 
+@app.get("/haulers", response_class=HTMLResponse)
+def haulers_view(request: Request):
+    """Car haulers big enough to bring home a Suburban, at a good used price. Find only: no offers."""
+    from trans_scout import hauler
+    cfg = settings()
+    h = cfg["hauler"]
+    with db.session() as conn:
+        rows = [r for r in db.hauler_rows(conn, h["max_ask"]) if hauler.is_hauler(r["title"])
+                and not hauler.is_junk(r["description"])
+                and (r["road_miles"] is None or r["road_miles"] <= h["max_road_miles"])]
+    cards = [views.hauler_card(r, cfg) for r in rows]
+    return page(request, "haulers.html", {"tab": "haulers", "sections": views.hauler_sections(cards),
+                                          "total": len(cards), "h": h})
+
+
 @app.get("/market", response_class=HTMLResponse)
 def market_view(request: Request):
     with db.session() as conn:

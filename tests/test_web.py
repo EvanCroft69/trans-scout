@@ -145,3 +145,21 @@ def test_vans_tab_shows_cheap_sprinters_with_condition(client):
     assert "Dodge Sprinter" in r.text and "No engine" in r.text and "Bad engine" in r.text
     assert "At or under $1,000" in r.text and "Over $1,000" in r.text
     assert "$15,000" not in r.text and "Sprinter seats" not in r.text
+
+
+def test_haulers_tab_sorts_by_fit_for_a_suburban(client):
+    with db.session() as conn:
+        for i, (title, price, desc) in enumerate([
+                ("2019 Big Tex 20ft car hauler", 3800, "10k rated, electric brakes, slide in ramps"),
+                ("Car trailer 18ft", 2500, "7k, brakes on both axles"),
+                ("PJ tilt deck trailer", 4500, "Great shape"),
+                ("Car hauler for rent", 1000, "$75 per day"),
+                ("Tow dolly", 600, "")]):
+            conn.execute("INSERT INTO listings (source, source_id, url, title, price, description, active, "
+                         "first_seen, last_seen) VALUES ('facebook', ?, 'https://www.facebook.com/x', ?, ?, ?, 1, "
+                         "'2026-12-24T00:00:00+00:00', '2026-12-24T00:00:00+00:00')", (f"h{i}", title, price, desc))
+    r = client.get("/haulers")
+    assert r.status_code == 200
+    assert "Fits a Suburban" in r.text and "Big Tex" in r.text and "10,000 lb" in r.text
+    assert "Too small for a Suburban" in r.text and "Check the size and rating" in r.text
+    assert "for rent" not in r.text and "Tow dolly" not in r.text

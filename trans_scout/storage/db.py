@@ -586,6 +586,14 @@ def copart_lots(conn: sqlite3.Connection, show: str = "watch") -> list[sqlite3.R
                         "json_extract(data, '$.auction_ms') IS NULL, json_extract(data, '$.auction_ms')").fetchall()
 
 
+def hauler_rows(conn: sqlite3.Connection, max_ask: int) -> list[sqlite3.Row]:
+    """Active trailer listings asking up to max_ask (Haulers tab). The title filter is refined in Python."""
+    return conn.execute("SELECT * FROM listings WHERE active=1 AND price IS NOT NULL AND price <= ? AND "
+                        "(lower(title) LIKE '%trailer%' OR lower(title) LIKE '%hauler%' OR lower(title) LIKE "
+                        "'%flatbed%' OR lower(title) LIKE '%deckover%' OR lower(title) LIKE '%deck over%') "
+                        "ORDER BY price", (max_ask,)).fetchall()
+
+
 def sprinter_rows(conn: sqlite3.Connection, max_ask: int) -> list[sqlite3.Row]:
     """Active Sprinter van listings asking up to max_ask (Vans tab). The title filter is refined in Python."""
     return conn.execute("SELECT * FROM listings WHERE active=1 AND year IS NOT NULL AND price IS NOT NULL "

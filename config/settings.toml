@@ -208,6 +208,16 @@ max_ask = 2500              # listings asking up to this are read and shown (roo
 min_price = 200             # under this is a placeholder price
 push_max = 1500             # phone alert for a new van asking this or less
 
+[hauler]                    # car haulers big enough for a Suburban (~5,800 lb, 18.5 ft); Haulers tab, find only
+min_deck_ft = 18            # deck length needed (20 ft is comfortable)
+min_gvwr = 9900             # lb rating needed: a 7K trailer weighs ~2,000 lb itself, so carries only ~5,000
+good_price = 4000           # a good used price for a 18-20 ft 10K car hauler in Utah (new ~$6,500-8,000)
+max_ask = 6500              # listings asking up to this are read and shown
+min_price = 500             # under this is a placeholder price
+max_road_miles = 400        # same absolute cap as everything else
+max_reads_per_scan = 6      # haulers opened per scan, cheapest first (keeps room for failure leads)
+push_max = 4000             # phone alert for a new hauler that fits a Suburban and asks this or less
+
 [alerts]
 min_target = 500             # no phone alert when the most we'd aim to pay is under this (nothing to offer)
 

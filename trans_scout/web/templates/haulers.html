@@ -1,0 +1,36 @@
+{% extends "base.html" %}{% block body %}
+<p class="count">Car haulers within {{ h.max_road_miles }} road miles, asking up to {{ h.max_ask|money }}.
+Big enough for a Suburban means a deck of {{ h.min_deck_ft }} ft+, rated {{ '{:,}'.format(h.min_gvwr) }} lb+ (10K).
+A good used price is about {{ h.good_price|money }} or less. The bot only finds them; no offers are sent.</p>
+{% if not total %}<p class="empty">No car hauler in range yet. The bot searches for them on every scan.</p>{% endif %}
+{% for sec in sections %}
+{% if sec.key == 'small' %}<details class="box"><summary><b>{{ sec.label }}</b> <span class="muted">{{ sec.cards|length }} · deck under {{ h.min_deck_ft }} ft or rated under {{ '{:,}'.format(h.min_gvwr) }} lb</span></summary>
+{% else %}<h2 class="sec">{{ sec.label }} <span class="muted">{{ sec.cards|length }}</span></h2>{% endif %}
+{% for c in sec.cards %}
+<div class="card">
+  <a class="hero" href="{{ c.url }}" target="_blank" rel="noopener">
+    {% if c.photo %}<img src="{{ c.photo }}" alt="" loading="lazy">{% endif %}
+    <span class="price-tag">{{ c.price|money }}</span>
+  </a>
+  <div class="body">
+    <div class="t">{{ c.title }}</div>
+    <div class="meta">{{ c.location or '?' }}{% if c.miles is not none %} · {{ c.miles }} mi away{% endif %} · found {{ c.first_seen|when }}</div>
+    <div class="money">
+      <div><b>{{ (c.deck ~ ' ft') if c.deck else '?' }}</b><span>deck</span></div>
+      <div><b>{{ ('{:,}'.format(c.gvwr) ~ ' lb') if c.gvwr else '?' }}</b><span>rated</span></div>
+      <div><b class="{{ 'pos' if c.good_price else '' }}">{{ c.price|money }}</b><span>asking</span></div>
+    </div>
+    <div class="badges">
+      {% if c.verdict == 'fits' %}<span class="b good">Fits a Suburban</span>{% elif c.verdict == 'small' %}<span class="b fail">Too small: {{ c.why }}</span>{% else %}<span class="b warn">Check: {{ c.why }}</span>{% endif %}
+      {% if c.good_price %}<span class="b good">Good price</span>{% else %}<span class="b info">{{ c.over|money }} over a good price</span>{% endif %}
+      {% for label, tone in c.features %}<span class="b {{ tone }}">{{ label }}</span>{% endfor %}
+      {% if not c.read %}<span class="b muted">Ad not read yet</span>{% endif %}
+    </div>
+    {% if c.summary %}<div class="note">{{ c.summary }}{% if c.summary|length >= 220 %}…{% endif %}</div>{% endif %}
+    <div class="btns"><a class="btn primary" href="{{ c.url }}" target="_blank" rel="noopener">Open on Facebook</a></div>
+  </div>
+</div>
+{% endfor %}
+{% if sec.key == 'small' %}</details>{% endif %}
+{% endfor %}
+{% endblock %}

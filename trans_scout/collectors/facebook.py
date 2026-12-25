@@ -25,6 +25,7 @@ from trans_scout.collectors.base import BotCheck, pause
 from trans_scout.models import Listing, Source
 from trans_scout.config import settings as _settings
 from trans_scout.sprinter import is_sprinter
+from trans_scout.hauler import is_hauler
 
 log = logging.getLogger(__name__)
 BASE = "https://www.facebook.com"
@@ -113,6 +114,10 @@ GENERAL_SEARCHES = tuple(Search("general", q, max_price=12000, sort="creation_ti
 SPRINTER_QUERIES = ("sprinter", "sprinter van", "sprinter no engine", "sprinter blown engine")
 SPRINTER_SEARCHES = tuple(Search("general", q, max_price=_settings()["sprinter"]["max_ask"],
                                  sort="creation_time_descend", scrolls=3) for q in SPRINTER_QUERIES)
+# Car haulers big enough for a Suburban (Haulers tab). Every scan, newest first, under [hauler] max_ask.
+HAULER_QUERIES = ("car hauler", "car trailer", "flatbed trailer", "equipment trailer")
+HAULER_SEARCHES = tuple(Search("general", q, max_price=_settings()["hauler"]["max_ask"],
+                               sort="creation_time_descend", scrolls=3) for q in HAULER_QUERIES)
 
 
 # Later scans of the day: every deal band newest first, one page. A full cheapest-first sweep runs once a day;
@@ -126,8 +131,8 @@ def plan_searches(sweep: bool = False) -> list[Search]:
     the market samples. Otherwise: every band newest first plus the keywords."""
     if sweep:
         return (list(DEAL_SEARCHES) + list(FAMILY_SEARCHES) + list(GENERAL_SEARCHES) + list(SPRINTER_SEARCHES)
-                + list(MARKET_SEARCHES) + list(FAMILY_MARKET_SEARCHES))
-    return list(FRESH_SEARCHES) + list(GENERAL_SEARCHES) + list(SPRINTER_SEARCHES)
+                + list(HAULER_SEARCHES) + list(MARKET_SEARCHES) + list(FAMILY_MARKET_SEARCHES))
+    return list(FRESH_SEARCHES) + list(GENERAL_SEARCHES) + list(SPRINTER_SEARCHES) + list(HAULER_SEARCHES)
 
 
 REAL_CAP = 60          # Facebook loads ~85-100 cards per search; a page this full means the band continues past it
@@ -242,7 +247,7 @@ YEAR_RANGE = re.compile(r"(?:19|20)\d\d\s*[-–]\s*(?:19|20)?\d\d")
 
 def is_candidate(card: Listing) -> bool:
     """Whole vehicles of a model we buy; parts ads and other makes are skipped before any detail view."""
-    if is_sprinter(card.title, card.year):
+    if is_sprinter(card.title, card.year) or is_hauler(card.title):
         return True
     if card.year is None or (normalize_model(card.title) is None and match_family(card.title, card.year) is None):
         return False
