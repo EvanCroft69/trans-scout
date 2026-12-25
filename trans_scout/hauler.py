@@ -20,20 +20,22 @@ NOT_A_HAULER = re.compile(r"\b(tow[\s-]?dolly|dolly|utility trailer|boat|pontoon
                           r"fifth wheel|5th wheel|rv|horse|livestock|stock trailer|cargo trailer|dump|motorcycle|"
                           r"atv|utv|snowmobile|sled|jet ?ski|kayak|ramps? only|winch only|axles?\s(only|for sale)|"
                           r"hitch|fenders?|tires?|wheels?|straps|lights? kit|wanted|iso|looking for|"
-                          r"for rent|rental|hauling service)\b", re.I)
+                          r"for rent|rental|hauling service|(2|two|3|three|4|four)[\s-]?place|sled|snow ?mobile)\b", re.I)
 # Ad text that shows it's a service or a rental, not a trailer for sale.
 JUNK_AD = re.compile(r"\b(for rent|rental|rent (a|my|our)|per day|/day|hauling services?|we haul|i haul|"
                      r"transport services?|will haul|looking for|wanted)\b", re.I)
 
 _FT = r"(?:'|’|′|ft\b|feet\b|foot\b|-?ft\b)"
-LENGTH = re.compile(rf"\b(1[4-9]|2[0-9]|30)\s*{_FT}|\b(?:\d{{1,3}}\s*(?:\"|in\b)?\s*[x×]\s*)(1[4-9]|2[0-9]|30)\b",
-                    re.I)
+LENGTH = re.compile(rf"\b([89]|1[0-9]|2[0-9]|3[0-6])\s*{_FT}(?!\d)", re.I)
+# Width x length in either order: 7x20, 18x8, 81" x 18, 5'5 x 12'. Over 36 is inches (a width), never a length.
+DIMS = re.compile(rf"\b(\d{{1,3}}(?:\.\d)?)\s*(?:\"|in\b|{_FT}\s*\d*\"?)?\s*[x×]\s*(\d{{1,3}})\b", re.I)
 # 10k, 9.9k, 14k (with or without lb / gvw / gvwr)
 K_RATING = re.compile(r"\b(5|6|7|7\.7|8|9\.9|10|12|14|15|16)\s?k\b(?!\s*(?:lbs?\s*)?(?:mi\b|miles|winch|hitch|jack))", re.I)
 LB_RATING = re.compile(r"\b(\d{1,2}),?(\d{3})\s*(?:lbs?|pounds?|#)?\s*(?:gvw|gvwr|capacity|rated|lbs?\b|pounds?\b)",
                        re.I)
-AXLE = re.compile(r"\b(3,?500|5,?200|6,?000|7,?000|3\.5\s?k|5\.2\s?k|6\s?k|7\s?k|5\s?k)\s*(?:lbs?|#)?\s*axles?\b",
-                  re.I)
+_AXLE_LB = r"(3,?500|5,?200|6,?000|7,?000|3\.5\s?k|5\.2\s?k|6\s?k|7\s?k|5\s?k)"
+AXLE = re.compile(rf"\b{_AXLE_LB}\s*(?:lbs?|#|pounds?)?\s*axles?\b|"
+                  rf"\baxles?\s+(?:are|rated|at)?\s*(?:@\s*)?{_AXLE_LB}\s*(?:lbs?|#|pounds?)?(?:\s*each)?", re.I)
 
 FEATURES: tuple[tuple[str, str, str, re.Pattern], ...] = (
     # key, label, tone, pattern
@@ -60,8 +62,12 @@ def is_junk(description: str | None) -> bool:
 
 
 def deck_ft(text: str | None) -> int | None:
-    """Longest deck length the ad states (14-30 ft), e.g. 20', 20ft, 7x20, 83" x 18."""
-    found = [int(a or b) for a, b in LENGTH.findall(text or "")]
+    """Longest deck length the ad states (8-36 ft), e.g. 20', 20ft, 7x20, 83" x 18, 5'5 x 12'."""
+    t = text or ""
+    found = [int(n) for n in LENGTH.findall(t)]
+    for a, b in DIMS.findall(t):
+        dims = [float(a), float(b)]
+        found += [round(d) for d in dims if 8 <= d <= 36 and d == max(x for x in dims if x <= 36)]
     return max(found) if found else None
 
 
@@ -74,11 +80,23 @@ def gvwr(text: str | None) -> int | None:
     t = text or ""
     found: list[int] = [round(float(m) * 1000) for m in K_RATING.findall(t)]
     found += [int(a + b) for a, b in LB_RATING.findall(t) if 5000 <= int(a + b) <= 20000]
-    for m in AXLE.findall(t):
-        v = _num(m)
+    for a, b in AXLE.findall(t):
+        v = _num(a or b)
         found.append(round((v * 1000 if v < 100 else v) * 2))   # tandem axles
     found = [v for v in found if 5000 <= v <= 20000]
     return max(found) if found else None
+
+
+def width_in(text: str | None) -> int | None:
+    """Deck width in inches from width x length (7x20 -> 84, 6x18 -> 72, 81" x 18 -> 81, 8.5x20 -> 102)."""
+    for a, b in DIMS.findall(text or ""):
+        dims = (float(a), float(b))
+        inches = [d for d in dims if 60 <= d <= 104]
+        if inches:
+            return round(inches[0])
+        if 5 <= min(dims) <= 8.6:
+            return round(min(dims) * 12)
+    return None
 
 
 def features(text: str | None) -> list[tuple[str, str, str]]:
@@ -93,7 +111,9 @@ def features(text: str | None) -> list[tuple[str, str, str]]:
 def fit(text: str | None, cfg: Mapping[str, Any]) -> tuple[str, str]:
     """('fits' | 'small' | 'check', reason) for carrying a Suburban, from what the ad states."""
     h = cfg["hauler"]
-    length, rating = deck_ft(text), gvwr(text)
+    length, rating, width = deck_ft(text), gvwr(text), width_in(text)
+    if width is not None and width < h["min_width_in"]:
+        return "small", f"{width}\" wide, need {h['min_width_in']}\"+"
     if length is not None and length < h["min_deck_ft"]:
         return "small", f"{length} ft deck, need {h['min_deck_ft']}+"
     if rating is not None and rating < h["min_gvwr"]:
@@ -119,6 +139,8 @@ def decide(title: str, price: int | None, road_miles: float | None, cfg: Mapping
     return True, "hauler"
 
 
-def priority(price: int) -> tuple:
-    """Below Sprinters, above every failure lead; cheapest first. collect caps how many open per scan."""
-    return (8, -price, 0, 0, 0)
+def priority(title: str, price: int, cfg: Mapping[str, Any]) -> tuple:
+    """Below Sprinters, above every failure lead. Titles that already show a Suburban-size trailer first, then
+    the closest to a good price (junk sits at the cheapest end). collect caps how many open per scan."""
+    fits = {"fits": 2, "check": 1}.get(fit(title, cfg)[0], 0)
+    return (8, fits, -abs(price - cfg["hauler"]["good_price"]), 0, 0)

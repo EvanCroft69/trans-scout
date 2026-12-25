@@ -224,6 +224,7 @@ def haulers_view(request: Request):
     h = cfg["hauler"]
     with db.session() as conn:
         rows = [r for r in db.hauler_rows(conn, h["max_ask"]) if hauler.is_hauler(r["title"])
+                and r["price"] >= h["min_price"]
                 and not hauler.is_junk(r["description"])
                 and (r["road_miles"] is None or r["road_miles"] <= h["max_road_miles"])]
     cards = [views.hauler_card(r, cfg) for r in rows]

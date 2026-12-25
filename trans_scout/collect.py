@@ -111,7 +111,7 @@ def plan_reads(name: str, run_id: int, cards: list[Listing], cfg: Mapping[str, A
                                   fixed_value=None, comps=0, ratio=None, profit_at_ask=None, road_miles=miles,
                                   decision=decision, reason=reason)
                 if decision == "open":
-                    haulers.append((hauler.priority(card.price), cid, card))
+                    haulers.append((hauler.priority(card.title, card.price, cfg), cid, card))
                 continue
             fam = match_family(card.title, card.year)
             if fam is not None:                                 # "Other deals": its own values and parts costs
